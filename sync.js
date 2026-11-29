@@ -272,7 +272,7 @@ async function pushAll() {
     }
     const payload = batch.map(c => {
       const o = { id: c.id, op: c.op, table: c.table };
-      ['key', 'fields', 'orig', 'to', 'from', 'reason', 'tempKey', 'column', 'fileName', 'mimeType', 'data', 'path'].forEach(k => { if (c[k] !== undefined) o[k] = c[k]; });
+      ['key', 'fields', 'orig', 'to', 'from', 'reason', 'justification', 'tempKey', 'column', 'fileName', 'mimeType', 'data', 'path'].forEach(k => { if (c[k] !== undefined) o[k] = c[k]; });
       return o;
     });
     const res = await call('push', { changes: payload }, model.token);
@@ -361,7 +361,9 @@ export async function keepMine(conflictId) {
   if (k.change.op === 'update') {
     const orig = {};
     Object.keys(k.change.fields).forEach(f => { orig[f] = k.server ? k.server[f] : ''; });
-    await enqueue({ op: 'update', table: k.change.table, key: k.change.key, fields: k.change.fields, orig }, k.change.summary);
+    const again = { op: 'update', table: k.change.table, key: k.change.key, fields: k.change.fields, orig };
+    if (k.change.justification) again.justification = k.change.justification; // due date reason (Omar, 29 Nov 2026)
+    await enqueue(again, k.change.summary);
   }
 }
 export async function keepTheirs(conflictId) { await dropConflict(conflictId); }

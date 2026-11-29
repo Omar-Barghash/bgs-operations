@@ -106,6 +106,21 @@ var BGS = (function () {
         { name: 'Restore Rejected', type: 'bool', optional: true }
       ]
     },
+    // Omar, 29 Nov 2026: every change of an action's Due Date, with the reason given
+    'Due_Date_Changes': {
+      sheet: 'Due_Date_Changes', key: 'Change_ID', keyType: 'text', label: 'Change_ID', parent: { table: 'Action Tracker', column: 'Action #' },
+      optionalSheet: true, // created by the server on the first change
+      columns: [
+        { name: 'Change_ID', type: 'text', label: 'Change ID', auto: true },
+        { name: 'Action #', type: 'ref', ref: 'Action Tracker', label: 'Action #', auto: true },
+        { name: 'Project #', type: 'text', label: 'Project #', auto: true },
+        { name: 'Old_Due_Date', type: 'date', label: 'Old due date', auto: true },
+        { name: 'New_Due_Date', type: 'date', label: 'New due date', auto: true },
+        { name: 'Justification', type: 'longtext', label: 'Reason', auto: true },
+        { name: 'Changed_By', type: 'text', label: 'Changed by', auto: true },
+        { name: 'Changed_At', type: 'datetime', label: 'Changed at', auto: true }
+      ]
+    },
     // Omar, 6 Nov 2026: notes written inside a project, shown at the bottom of it
     'Project_Notes': {
       sheet: 'Project_Notes', key: 'Note_ID', keyType: 'text', label: 'Note_ID', parent: { table: 'Projects', column: 'Project_ID' },
@@ -377,9 +392,11 @@ var BGS = (function () {
   /* Can this user add / delete records in this table? */
   function canAdd(table, user) {
     if (table === 'Users') return PERM.manageUsers(user);
+    if (table === 'Due_Date_Changes') return false; // written only by the server, when a due date changes
     return true; // SOURCE: every table has an unrestricted "Add" action
   }
   function canDelete(table, user, row) {
+    if (table === 'Due_Date_Changes') return false; // the log is kept (Omar, 29 Nov 2026)
     if (table === 'Projects') return false; // SOURCE: ADDS_AND_UPDATES only
     // Omar, 6 Nov 2026: a note can be removed by the person who wrote it (or a user manager)
     if (table === 'Project_Notes') return !row || same(row.Created_By, user && user.name) || PERM.manageUsers(user);
@@ -514,6 +531,18 @@ var BGS = (function () {
     return S1;
   }
 
+  /* Due date changes (Omar, 29 Nov 2026): changing the Due Date of an existing
+   * action needs a reason; every change is kept in Due_Date_Changes. */
+  var JUSTIFICATION_MIN = 5;
+  function dueDateChanged(before, after) {
+    return !isBlank(before) && norm(before).slice(0, 10) !== norm(after).slice(0, 10);
+  }
+  function justificationError(text) {
+    var t = isBlank(text) ? '' : String(text).trim();
+    if (t.length < JUSTIFICATION_MIN) return 'Write the reason for changing the due date (at least ' + JUSTIFICATION_MIN + ' letters).';
+    return '';
+  }
+
   /* ---------- Action Tracker status (SOURCE: Status initial value + Reset_If) ---------- */
   function isOpenAction(a) { return !inList(a.Status, ['Completed', 'Closed']); }
   function statusForNewAction(due, today) { return (!isBlank(due) && norm(due) < today) ? 'Late' : 'In Progress'; }
@@ -562,7 +591,7 @@ var BGS = (function () {
     hiddenColumnsFor: hiddenColumnsFor, canSeeProject: canSeeProject,
     fileList: fileList, fileJoin: fileJoin, MAX_FILES: MAX_FILES,
     fieldRule: fieldRule, canAdd: canAdd, canDelete: canDelete,
-    customersForCompany: customersForCompany, nextMove: nextMove, moveAccessNote: moveAccessNote, ACCESS: ACCESS, can: can, accessFromRow: accessFromRow, previousStage: previousStage, moveTo: moveTo, canReject: canReject, RESTORE_STAGES: RESTORE_STAGES, canRestore: canRestore, rejectedFrom: rejectedFrom,
+    customersForCompany: customersForCompany, nextMove: nextMove, moveAccessNote: moveAccessNote, ACCESS: ACCESS, can: can, accessFromRow: accessFromRow, previousStage: previousStage, moveTo: moveTo, canReject: canReject, dueDateChanged: dueDateChanged, justificationError: justificationError, JUSTIFICATION_MIN: JUSTIFICATION_MIN, RESTORE_STAGES: RESTORE_STAGES, canRestore: canRestore, rejectedFrom: rejectedFrom,
     isOpenAction: isOpenAction, statusForNewAction: statusForNewAction, statusAfterEdit: statusAfterEdit,
     sellingPriceRule: sellingPriceRule, photoOptional: photoOptional, bdProjectName: bdProjectName
   };

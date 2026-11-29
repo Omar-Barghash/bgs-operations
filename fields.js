@@ -217,6 +217,19 @@ export function renderForm({ table, record, isNew, context = {}, onDone, submitT
   const inputs = {};
   const errors = {};
   const box = h('div', { class: 'form' });
+  // Omar, 29 Nov 2026: a changed Due Date on an existing action needs a reason
+  const dueReason = { text: '' };
+  const needsDueReason = () => table === 'Action Tracker' && !isNew && B.dueDateChanged(start['Due Date'], values['Due Date']);
+  function dueReasonBox() {
+    const id = 'f-due-reason';
+    const ta = h('textarea', { id, rows: 3, placeholder: 'Why is the due date changing?', oninput: e => { dueReason.text = e.target.value; delete errors._dueReason; } });
+    ta.value = dueReason.text;
+    return h('div', { class: 'field due-reason' },
+      h('label', { class: 'lbl', for: id }, 'Reason for changing the due date', h('span', { class: 'req' }, ' *')),
+      ta,
+      h('div', { class: 'hint' }, 'Kept with the action, with your name and the time.'),
+      errors._dueReason ? h('div', { class: 'error-text' }, errors._dueReason) : null);
+  }
   const formEl = h('form', { novalidate: true, onsubmit: (e) => { e.preventDefault(); save(); } }, box);
 
   function draw() {
@@ -228,6 +241,7 @@ export function renderForm({ table, record, isNew, context = {}, onDone, submitT
       if (isNew && c.auto && B.isBlank(values[col]) && !['Stage', 'Owner', 'Status'].includes(col)) return;
       if (isNew && table === 'Projects' && TOTAL_COLS.includes(col)) return;
       box.append(fieldEditor(c, rule));
+      if (col === 'Due Date' && needsDueReason()) box.append(dueReasonBox());
     });
   }
 
@@ -266,7 +280,7 @@ export function renderForm({ table, record, isNew, context = {}, onDone, submitT
         break;
       case 'date': case 'datetime': {
         const legacy = !B.isBlank(v) && !ISO.test(String(v).slice(0, 10));
-        input = h('input', { id, class: 'input', type: 'date', value: legacy ? '' : String(v ?? '').slice(0, 10), onchange: e => set(e.target.value) });
+        input = h('input', { id, class: 'input', type: 'date', value: legacy ? '' : String(v ?? '').slice(0, 10), onchange: e => { set(e.target.value); if (table === 'Action Tracker' && col === 'Due Date' && !isNew) { draw(); const r = box.querySelector('#f-due-reason'); if (r) r.focus(); } } });
         if (legacy) hint('Currently stored as "' + v + '". Pick a date to replace it, or leave empty to keep it.');
         break;
       }
@@ -392,6 +406,7 @@ export function renderForm({ table, record, isNew, context = {}, onDone, submitT
       if (['number', 'price', 'decimal'].includes(c.type) && !B.isBlank(v) && isNaN(Number(v))) { errors[col] = 'Enter a number.'; ok = false; }
       if (c.type === 'email' && !B.isBlank(v) && !/^\S+@\S+\.\S+$/.test(String(v))) { errors[col] = 'Enter a valid email address.'; ok = false; }
     });
+    if (needsDueReason()) { const why = B.justificationError(dueReason.text); if (why) { errors._dueReason = why; ok = false; } }
     if (isNew && !def.columns.find(c => c.name === def.key).auto && B.isBlank(values[def.key])) { errors[def.key] = B.labelOf(table, def.key) + ' is required.'; ok = false; }
     if (isNew && !def.columns.find(c => c.name === def.key).auto && !B.isBlank(values[def.key]) && findRecord(table, values[def.key])) { errors[def.key] = '"' + values[def.key] + '" already exists.'; ok = false; }
     return ok;
@@ -417,7 +432,9 @@ export function renderForm({ table, record, isNew, context = {}, onDone, submitT
       key = def.columns.find(c => c.name === def.key).auto ? tempKey : fields[def.key];
     } else {
       key = record[def.key];
-      if (Object.keys(fields).length) await enqueue({ op: 'update', table, key, fields, orig }, 'Edit ' + humanTable(table) + ' ' + (record[def.label] || key));
+      const change = { op: 'update', table, key, fields, orig };
+      if ('Due Date' in fields && needsDueReason()) change.justification = dueReason.text.trim();
+      if (Object.keys(fields).length) await enqueue(change, 'Edit ' + humanTable(table) + ' ' + (record[def.label] || key));
     }
     for (const col of Object.keys(files)) {
       for (const f of files[col]) await enqueue({ op: 'upload', table, key, column: col, fileName: f.name, mimeType: f.mimeType, data: f.data }, 'Upload ' + f.name);

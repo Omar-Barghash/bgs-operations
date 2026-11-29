@@ -585,6 +585,16 @@ export function actionScreen(key) {
     if (!B.isBlank(a['Project #']) && Number(a['Project #']) !== 0 && findRecord('Projects', a['Project #'])) bar.append(h('a', { class: 'btn', href: '#/p/' + encodeURIComponent(a['Project #']) }, 'Open project'));
     bar.append(deleteButton('Action Tracker', a['Action #'], '#/actions'));
     node.append(bar, h('div', { class: 'section' }, fieldList('Action Tracker', a, ACTION_DETAIL)));
+    // Omar, 29 Nov 2026: every due date change with its reason, newest first
+    const changes = (model.view.Due_Date_Changes || []).filter(c => B.same(c['Action #'], a['Action #']))
+      .sort((x, y) => String(y.Changed_At).localeCompare(String(x.Changed_At)));
+    if (changes.length) node.append(h('div', { class: 'section' },
+      h('div', { class: 'section-head' }, 'Due date changes', h('span', { class: 'count' }, String(changes.length))),
+      h('div', { class: 'list' }, changes.map(c => h('div', { class: 'row note-row due-row' },
+        h('div', { class: 'main' },
+          h('div', { class: 'title' }, fmtDate(c.Old_Due_Date) + ' → ' + fmtDate(c.New_Due_Date)),
+          h('div', { class: 'note-text' }, c.Justification || ''),
+          h('div', { class: 'sub' }, [c.Changed_By, String(c.Changed_At || '').slice(0, 16)].filter(Boolean).join(', '))))))));
   }
   draw();
   return { title: 'Action', back: '#/actions', node, live: true, redraw: draw };
