@@ -153,7 +153,7 @@ function renderLogin() {
   let email = (model.user && model.user.email) || '';
   const err = h('div', { class: 'error-text', role: 'alert' });
   const card = h('div', { class: 'card' });
-  const page = h('div', { class: 'login' }, h('div', { class: 'watermark', 'aria-hidden': 'true' }, 'B'), card);
+  const page = h('div', { class: 'login' }, h('div', { class: 'watermark', 'aria-hidden': 'true' }, 'BGS'), card);
   root.innerHTML = '';
   root.append(page, h('div', { class: 'toast-root', 'aria-live': 'polite' }));
 
