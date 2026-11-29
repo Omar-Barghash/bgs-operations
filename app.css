@@ -348,7 +348,8 @@ details.more[open] > summary::after { content: ' −'; }
 
 /* ---------- sign-in ---------- */
 .login { position: relative; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; padding: 32px 24px; overflow: hidden; background: var(--paper); }
-.login .watermark { position: absolute; left: -6vw; top: -8vh; font-family: var(--serif); font-size: 120vh; line-height: 1; color: #f0f0ee; pointer-events: none; user-select: none; }
+/* Omar, 29 Nov 2026: watermark reads BGS (was B); sized so the whole word shows */
+.login .watermark { position: absolute; left: -2vw; top: 4vh; font-family: var(--serif); font-size: min(48vw, 34vh); line-height: 1; letter-spacing: -0.02em; white-space: nowrap; color: #f0f0ee; pointer-events: none; user-select: none; }
 .login .card { position: relative; width: 100%; max-width: 400px; margin: 0 auto; }
 .login h1 { font-family: var(--serif); font-weight: 500; font-size: 40px; line-height: 1.1; margin: 0 0 8px; }
 .login p { color: var(--ink-2); margin: 0 0 24px; }
