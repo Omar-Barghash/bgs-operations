@@ -328,7 +328,9 @@ var BGS = (function () {
         case 'Quotation_No': case 'Quotation':
           r.visible = fromStage(S2); r.editable = same(st, S2); break;
         case 'PO_No': case 'PO':
-          r.visible = fromStage(S3); r.editable = same(st, S3); break;
+          // Omar, 29 Nov 2026: PO Number and PO file can also be changed in
+          // Executing and Waiting for Payment (the PO often arrives late)
+          r.visible = fromStage(S3); r.editable = stageIn(st, [S3, S4, S5]); break;
         case 'Invoice#': case 'Invoice': case 'Expected Cash In': case 'Satisfaction_Completed':
           r.visible = PERM.seeFinance(user) && fromStage(S5); r.editable = same(st, S5); break;
         case 'Documentation_Verified':
