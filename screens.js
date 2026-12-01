@@ -174,7 +174,7 @@ function bulkBar(st, redraw) {
 
 /* ================= project detail ================= */
 
-const PROJECT_DETAIL = ['Project Name', 'Company', 'Customer', 'Project Owner', 'Contract#', 'Quotation_No', 'Quotation', 'PO_No', 'PO', 'Invoice#', 'Invoice', 'Expected Cash In', 'Rejection Reason', 'Documentation_Verified', 'Satisfaction_Completed'];
+const PROJECT_DETAIL = ['Project Name', 'Company', 'Customer', 'Project Owner', 'Contract#', 'Quotation_No', 'Quotation', 'PO_No', 'PO', 'Committed_Due_Date', 'Quoted_Cost', 'Quoted_Price', 'Quoted_Margin', 'WfP_Date', 'Invoice#', 'Invoice', 'Expected Cash In', 'Rejection Reason', 'Documentation_Verified', 'Satisfaction_Completed'];
 
 /* Swipe left / right on a project to open the next / previous one (Omar, 9 Oct 2026).
  * The order is the list the project was opened from (Active or Projects, with any

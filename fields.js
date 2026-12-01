@@ -11,7 +11,7 @@ const B = window.BGS;
 /* Column order of each form (SOURCE: AppSheet form views' ColumnOrder;
  * "null" in AppSheet means all columns in table order). */
 const FORM_ORDER = {
-  'Projects': ['Stage', 'BD Project Name', 'Project Name', 'Company', 'Customer', 'Project Owner', 'Contract#', 'Quotation_No', 'PO_No', 'Invoice#', 'Expected Cash In', 'Documentation_Verified', 'Satisfaction_Completed', 'Rejection Reason', 'Total_Cost', 'Total_Price', 'Quotation', 'PO', 'Invoice'],
+  'Projects': ['Stage', 'BD Project Name', 'Project Name', 'Company', 'Customer', 'Project Owner', 'Contract#', 'Quotation_No', 'PO_No', 'Committed_Due_Date', 'Invoice#', 'Expected Cash In', 'Documentation_Verified', 'Satisfaction_Completed', 'Rejection Reason', 'Total_Cost', 'Total_Price', 'Quotation', 'PO', 'Invoice'],
   'Action Tracker': ['Project #', 'BD Project Name', 'Criticality', 'Action', 'Owner', 'Due Date', 'Estimated Time', 'Location', 'Status', 'Created at']
 };
 /* Project totals (Omar, 14-15 Oct 2026): quantity x unit price, added up over the

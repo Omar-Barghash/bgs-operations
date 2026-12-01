@@ -59,7 +59,15 @@ var BGS = (function () {
         { name: 'Total_Cost', type: 'price', label: 'Total Cost', optional: true },
         { name: 'Total_Price', type: 'price', label: 'Total Price', optional: true },
         // Omar, 6 Nov 2026: who looks after the project (the creator unless changed)
-        { name: 'Project Owner', type: 'ref', ref: 'Users', optional: true }
+        { name: 'Project Owner', type: 'ref', ref: 'Users', optional: true },
+        // R013 (Omar, 1 Dec 2026, APR-001): data for the 2027 KPIs and monthly bonus.
+        // Committed_Due_Date is typed in Waiting for Approval and needed to start executing;
+        // the others are filled in by the server at the stage move and never typed.
+        { name: 'Committed_Due_Date', type: 'date', label: 'Committed Due Date', optional: true },
+        { name: 'Quoted_Cost', type: 'price', label: 'Quoted Cost (frozen at approval)', auto: true, optional: true },
+        { name: 'Quoted_Price', type: 'price', label: 'Quoted Price (frozen at approval)', auto: true, optional: true },
+        { name: 'Quoted_Margin', type: 'decimal', label: 'Quoted Margin %', auto: true, optional: true },
+        { name: 'WfP_Date', type: 'date', label: 'Delivered (Waiting for Payment) on', auto: true, optional: true }
       ]
     },
     'Items': {
@@ -142,7 +150,23 @@ var BGS = (function () {
         { name: 'To_Stage', type: 'text', label: 'To Stage' },
         { name: 'Changed_By', type: 'text', label: 'Changed By', auto: true },
         { name: 'Changed_At', type: 'datetime', label: 'Changed At', auto: true },
-        { name: 'Comment', type: 'longtext' }
+        { name: 'Comment', type: 'longtext' },
+        // R013: who owned the project when it moved (the bonus follows the owner at the move)
+        { name: 'Owner_At_Move', type: 'text', label: 'Project owner at the move', auto: true, optional: true }
+      ]
+    },
+    // R013 (Omar, 1 Dec 2026): every change of Project Owner is kept (old, new, by, when).
+    // Written only by the server; the tab is created on the first change.
+    'Owner_Changes': {
+      sheet: 'Owner_Changes', key: 'Change_ID', keyType: 'text', label: 'Change_ID', parent: { table: 'Projects', column: 'Project_ID' },
+      optionalSheet: true,
+      columns: [
+        { name: 'Change_ID', type: 'text', label: 'Change ID', auto: true },
+        { name: 'Project_ID', type: 'ref', ref: 'Projects', label: 'Project #', auto: true },
+        { name: 'Old_Owner', type: 'text', label: 'Old owner', auto: true },
+        { name: 'New_Owner', type: 'text', label: 'New owner', auto: true },
+        { name: 'Changed_By', type: 'text', label: 'Changed by', auto: true },
+        { name: 'Changed_At', type: 'datetime', label: 'Changed at', auto: true }
       ]
     },
     'Quality_Checks': {
@@ -184,7 +208,9 @@ var BGS = (function () {
       columns: [
         { name: 'Customer', type: 'text' },
         { name: 'Company', type: 'ref', ref: 'Lists' },
-        { name: 'Active', type: 'bool' }
+        { name: 'Active', type: 'bool' },
+        // R013 (Omar, 1 Dec 2026): the customer's payment terms, for "collection on terms"
+        { name: 'Payment_Terms_Days', type: 'number', label: 'Payment Terms (days)', optional: true }
       ]
     },
     'Action Tracker': {
@@ -353,6 +379,14 @@ var BGS = (function () {
           r.editable = PERM.verifyDocs(user) && same(st, S5); break;
         case 'Total_Price':
           r.visible = fromStage(S2); break; // like the items' Selling Price
+        // R013: the promise to the client is set before execution and then kept fixed,
+        // so on-time delivery is measured against what was promised
+        case 'Committed_Due_Date':
+          r.visible = fromStage(S3); r.editable = same(st, S3); break;
+        case 'Quoted_Cost': case 'Quoted_Price': case 'Quoted_Margin':
+          r.visible = fromStage(S4) && !isBlank(row[col]); break;
+        case 'WfP_Date':
+          r.visible = fromStage(S5) && !isBlank(row[col]); break;
         case 'Rejection Reason':
           r.visible = same(st, S7) || !isBlank(row['Rejection Reason']);
           r.required = same(st, S7); break;
@@ -381,6 +415,9 @@ var BGS = (function () {
       if (col === 'Project #') { r.visible = !!ctx.isNew; r.editable = !!ctx.isNew; }
     } else if (table === 'Users') {
       r.editable = PERM.manageUsers(user);
+    } else if (table === 'Customers') {
+      // R013: payment terms are a finance setting
+      if (col === 'Payment_Terms_Days') r.editable = PERM.seeFinance(user);
     }
     // a key that the user types (e.g. a new Company) can be set only when creating
     var sch = SCHEMA[table];
@@ -393,10 +430,12 @@ var BGS = (function () {
   function canAdd(table, user) {
     if (table === 'Users') return PERM.manageUsers(user);
     if (table === 'Due_Date_Changes') return false; // written only by the server, when a due date changes
+    if (table === 'Owner_Changes') return false; // written only by the server, when the owner changes (R013)
     return true; // SOURCE: every table has an unrestricted "Add" action
   }
   function canDelete(table, user, row) {
     if (table === 'Due_Date_Changes') return false; // the log is kept (Omar, 29 Nov 2026)
+    if (table === 'Owner_Changes') return false; // the log is kept (R013)
     if (table === 'Projects') return false; // SOURCE: ADDS_AND_UPDATES only
     // Omar, 6 Nov 2026: a note can be removed by the person who wrote it (or a user manager)
     if (table === 'Project_Notes') return !row || same(row.Created_By, user && user.name) || PERM.manageUsers(user);
@@ -454,7 +493,12 @@ var BGS = (function () {
       } },
     { name: 'Move to Executing', from: S3, to: S4, access: 'moveToExecuting',
       sets: { 'Execution_Started_At': 'today' },
-      check: function (p) { return isBlank(p.PO_No) ? ['PO Number is empty'] : []; } },
+      check: function (p, d) {
+        var out = isBlank(p.PO_No) ? ['PO Number is empty'] : [];
+        // R013: needed for the on-time KPI. d.noCommittedColumn = the sheet has no column yet
+        if (isBlank(p.Committed_Due_Date) && !(d && d.noCommittedColumn)) out.push('Committed Due Date is empty');
+        return out;
+      } },
     { name: 'Move to Waiting for Payment', from: S4, to: S5, access: 'moveToPayment',
       check: function (p, d) {
         return itemNeeds(d.items, function (it) {
