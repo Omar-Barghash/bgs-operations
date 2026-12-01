@@ -141,8 +141,7 @@ function applyLocal(t, ch) {
     } else if (ch.table === 'Items') {
       const p = findIn(t, 'Projects', rec.Project_ID);
       Object.assign(rec, { Item_ID: k, 'BD Project Name': p ? p['BD Project Name'] : '' });
-      if (B.isBlank(rec.Delivery_Date)) rec.Delivery_Date = today;
-      rec.Selling_Price = B.sellingPriceRule(rec);
+      rec.Selling_Price = B.sellingPriceRule(rec); // promised date: set by the server at Executing
     } else if (ch.table === 'Action Tracker') {
       const p = B.isBlank(rec['Project #']) ? null : findIn(t, 'Projects', rec['Project #']);
       Object.assign(rec, { 'Action #': k, Owner: B.isBlank(rec.Owner) ? u.name : rec.Owner, 'Project #': p ? p['P#'] : 0,

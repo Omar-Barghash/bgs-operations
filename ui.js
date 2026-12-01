@@ -47,7 +47,8 @@ export const icon = {
   arrow: P('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   x: P('<path d="M6 6l12 12M18 6L6 18"/>'),
   refresh: P('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>'),
-  receipt: P('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>')
+  receipt: P('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
+  gauge: P('<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/><path d="M4 18h16"/>')
 };
 export const iconEl = (name, cls) => h('span', { class: cls || 'ic', html: icon[name], style: 'display:inline-flex' });
 

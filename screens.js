@@ -904,3 +904,82 @@ export function taxesScreen(monthParam, viewParam) {
   load();
   return { title: 'Taxes', node, live: false };
 }
+
+
+/* ================= KPIs (Omar, 1 Dec 2026; 2027 People Plan, APR-001) =================
+ * Each person's monthly KPIs and bonus, worked out by the server from the app's own data
+ * (and actual costs from Costs & Suppliers). Practice view until January 2027: nothing is
+ * paid before then. Each person sees their own card; a manager sees their team. Online only. */
+const KPI_KEEP_MS = 5 * 60 * 1000;
+const kpiCache = {}; // month -> { at, data }
+export function kpisScreen(monthParam) {
+  const month = /^\d{4}-\d{2}$/.test(monthParam || '') ? monthParam : thisMonth();
+  const node = h('div');
+  const body = h('div', null, h('p', { class: 'note' }, 'Working out the KPIs…'));
+  const href = m => '#/kpis?m=' + m;
+  const prev = shiftMonth(month, -1), next = shiftMonth(month, 1);
+  node.append(h('div', { class: 'month-nav' },
+    h('a', { class: 'btn small', href: href(prev), 'aria-label': 'Previous month' }, '‹'),
+    h('div', { class: 'month-label' }, monthLabel(month)),
+    month < thisMonth() ? h('a', { class: 'btn small', href: href(next), 'aria-label': 'Next month' }, '›') : h('span', { class: 'btn small', 'aria-hidden': 'true', style: 'visibility:hidden' }, '›')), body);
+  const pct = v => v === null || v === undefined ? '–' : Math.round(v * 100) + '%';
+  const tile = (label, value, note, cls) => h('div', { class: 'total' + (cls ? ' ' + cls : '') },
+    h('div', { class: 'total-label' }, label), h('div', { class: 'total-value' }, value), note ? h('div', { class: 'total-note' }, note) : null);
+  const scoreNote = s => 'score ' + (Math.round(s * 100) / 100);
+  const bar = (v, t) => h('div', { class: 'gap-bar', 'aria-hidden': 'true' }, h('span', { style: 'width:' + Math.max(2, Math.min(100, Math.round((t ? v / t : 0) * 100))) + '%' }));
+
+  function card(p, d) {
+    const sec = h('div', { class: 'section' }, sectionHead(p.name + (p.name === d.viewer ? ' (you)' : '')));
+    const tiles = [];
+    if (p.bonusPerson) {
+      const label = p.paid ? 'Bonus this month' : 'Bonus (practice – not paid)';
+      const startNote = p.paid ? 'Counted value × 1% × quality factor' : (month < p.bonusStarts ? 'Bonus starts ' + monthLabel(p.bonusStarts) : 'Counted value × 1% × quality factor');
+      tiles.push(tile(label, fmtNumber(p.bonus) + ' EGP', startNote, 'pos'));
+      tiles.push(tile('Converted value', fmtNumber(Math.round(p.converted)) + ' EGP', 'target ' + fmtNumber(p.target) + ' EGP a month'));
+    } else {
+      tiles.push(tile('Converted value', fmtNumber(Math.round(p.converted)) + ' EGP', 'no KPI bonus for this role'));
+    }
+    tiles.push(tile('Counted value', fmtNumber(Math.round(p.counted)) + ' EGP', p.projectCount + ' project' + (p.projectCount === 1 ? '' : 's') + ' to Waiting for Payment'));
+    tiles.push(tile('Quality factor', String(p.qualityFactor), '0.70 – 1.15'));
+    tiles.push(tile('Quote speed', p.quoteDays === null ? '–' : p.quoteDays + ' days', (p.quotes ? p.quotes + ' quotes · ' : 'no quotes · ') + scoreNote(p.quoteScore) + ' · target 3'));
+    tiles.push(tile('Pricing accuracy', pct(p.accuracy), (p.accuracyN ? p.accuracyN + ' done projects · ' : 'no done projects with costs · ') + scoreNote(p.accuracyScore) + ' · target 90%'));
+    tiles.push(tile('Customer rating', p.satisfaction === null ? '–' : (Math.round(p.satisfaction * 10) / 10) + ' / 5', (p.ratings ? p.ratings + ' ratings · ' : 'no ratings · ') + scoreNote(p.satisfactionScore) + ' · target 4.5'));
+    tiles.push(tile('On time', pct(p.onTime), p.onTimeN ? p.onTimeN + ' projects with a committed date' : 'no committed dates yet'));
+    sec.append(h('div', { class: 'totals' }, tiles));
+    if (p.bonusPerson && p.target) sec.append(h('div', { style: 'padding:8px 16px 0' }, bar(p.converted, p.target), h('div', { class: 'note', style: 'padding:4px 0 0' }, Math.round(p.converted / p.target * 100) + '% of the monthly target')));
+    if (p.projects.length) {
+      sec.append(h('div', { class: 'list' }, p.projects.map(x => h('a', { class: 'row', href: '#/p/' + encodeURIComponent(x.p) },
+        h('div', { class: 'main' }, h('div', { class: 'title' }, x.p + ' · ' + x.name),
+          h('div', { class: 'sub' }, [x.company, 'Waiting for Payment ' + fmtDate(x.wfp), x.due ? 'committed ' + fmtDate(x.due) : null, x.rule].filter(Boolean).join(' · '))),
+        h('div', { class: 'meta' }, h('span', { class: 'row-price' }, fmtNumber(Math.round(x.counted)))) ))));
+    }
+    return sec;
+  }
+
+  function draw(d) {
+    body.innerHTML = '';
+    if (d.practice) body.append(h('div', { class: 'banner warn' }, 'Practice view: the bonus starts in January 2027. Nothing is paid for ' + monthLabel(month) + '. Projects before October 2026 have no owner in the app, so they are not shown per person.'));
+    body.append(h('div', { class: 'section' }, sectionHead('Company – ' + monthLabel(month)),
+      h('div', { class: 'totals' }, tile('Converted to Waiting for Payment', fmtNumber(Math.round(d.companyConverted)) + ' EGP', 'target ' + fmtNumber(d.companyTarget) + ' EGP a month')),
+      h('div', { style: 'padding:8px 16px 0' }, bar(d.companyConverted, d.companyTarget))));
+    if (!d.people.length) body.append(h('p', { class: 'note' }, 'No KPI activity for you in ' + monthLabel(month) + ' yet.'));
+    d.people.forEach(p => body.append(card(p, d)));
+    body.append(h('p', { class: 'note' }, 'Converted value = price of your projects that first reached Waiting for Payment this month. Counted value applies the margin rule (≥ 20% → 100%, 10–20% → 50%, under 10% → 25%, Henkel → 100%; loss or rating 2/5 or less → 0). '
+      + 'Pricing accuracy = projects done this month whose actual cost (Costs & Suppliers) is ' + (d.accuracyRule === 'overrun' ? 'not more than 5% above' : 'within ±5% of') + ' the quoted cost. '
+      + (d.actualNote ? d.actualNote + ' ' : '') + 'Worked out at ' + d.updatedAt + '. ' + (d.seesAll ? 'You see everyone.' : 'You see your own KPIs' + (d.people.length > 1 ? ' and your team.' : '.'))));
+  }
+  function fail(e) {
+    body.innerHTML = '';
+    const offline = e && (e.code === 'NETWORK' || (typeof navigator !== 'undefined' && navigator.onLine === false));
+    body.append(h('div', { class: 'banner ' + (offline ? 'warn' : 'error') }, offline ? 'The KPIs tab needs an internet connection. It is not stored on the phone.' : (e && e.message) || 'Could not work out the KPIs.'),
+      h('div', { class: 'actions-bar' }, h('button', { class: 'btn primary', onclick: () => load(true) }, iconEl('refresh'), 'Try again')));
+  }
+  function load(force) {
+    const c = kpiCache[month];
+    if (!force && c && Date.now() - c.at < KPI_KEEP_MS) { draw(c.data); return; }
+    body.innerHTML = ''; body.append(h('p', { class: 'note' }, 'Working out the KPIs…'));
+    call('kpis', { month }, model.token).then(d => { kpiCache[month] = { at: Date.now(), data: d }; draw(d); }, fail);
+  }
+  load();
+  return { title: 'KPIs', node, live: false };
+}

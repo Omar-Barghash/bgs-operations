@@ -16,6 +16,7 @@ let needsLogin = false;
  * #/actions           Actions dashboard
  * #/cs                Customer Satisfaction form (CS roles)
  * #/taxes?m=yyyy-MM[&v=year]   Taxes dashboard, month or year view (ticked users only; online)
+ * #/kpis?m=yyyy-MM             KPIs: own card, a manager's team, everyone for Manage Users (online)
  * #/p/<P#>            project        #/i/<Item #>   item
  * #/a/<Action #>      action         #/r/<table>/<key>  any other record
  * #/actions/at/<location>?who=<name>   open actions of one person at one location
@@ -38,6 +39,7 @@ function screenFor({ parts, params }) {
     case 'actions': return b === 'at' ? S.actionsAtScreen(c, params.get('who')) : S.actionsScreen();
     case 'cs': return S.satisfactionScreen();
     case 'taxes': return perms.seeTaxes ? S.taxesScreen(params.get('m'), params.get('v')) : S.projectsScreen('active');
+    case 'kpis': return S.kpisScreen(params.get('m'));
     case 'p': return S.projectScreen(b);
     case 'i': return S.itemScreen(b);
     case 'a': return S.actionScreen(b);
@@ -69,7 +71,8 @@ function drawTabs() {
     ['#/active', 'Active', icon.pipeline, 'active'],
     ['#/actions', 'Actions', icon.tasks, 'actions'],
     perms.seeSatisfactionMenu ? ['#/cs', 'Satisfaction', icon.smile, 'cs'] : null,
-    perms.seeTaxes ? ['#/taxes', 'Taxes', icon.receipt, 'taxes'] : null
+    perms.seeTaxes ? ['#/taxes', 'Taxes', icon.receipt, 'taxes'] : null,
+    ['#/kpis', 'KPIs', icon.gauge, 'kpis'] // Omar, 1 Dec 2026: everyone sees their own KPIs
   ].filter(Boolean);
   const here = parseRoute().parts[0] || 'active';
   tabbar.innerHTML = '';

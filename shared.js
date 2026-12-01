@@ -60,10 +60,10 @@ var BGS = (function () {
         { name: 'Total_Price', type: 'price', label: 'Total Price', optional: true },
         // Omar, 6 Nov 2026: who looks after the project (the creator unless changed)
         { name: 'Project Owner', type: 'ref', ref: 'Users', optional: true },
-        // R013 (Omar, 1 Dec 2026, APR-001): data for the 2027 KPIs and monthly bonus.
-        // Committed_Due_Date is typed in Waiting for Approval and needed to start executing;
-        // the others are filled in by the server at the stage move and never typed.
-        { name: 'Committed_Due_Date', type: 'date', label: 'Committed Due Date', optional: true },
+        // R013 (Omar, 1 Dec 2026, APR-001): data for the 2027 KPIs and monthly bonus, filled in
+        // by the server at the stage moves, never typed. Committed Due Date = the latest item
+        // promised date (execution date + lead time), set when the project starts executing.
+        { name: 'Committed_Due_Date', type: 'date', label: 'Committed Due Date', auto: true, optional: true },
         { name: 'Quoted_Cost', type: 'price', label: 'Quoted Cost (frozen at approval)', auto: true, optional: true },
         { name: 'Quoted_Price', type: 'price', label: 'Quoted Price (frozen at approval)', auto: true, optional: true },
         { name: 'Quoted_Margin', type: 'decimal', label: 'Quoted Margin %', auto: true, optional: true },
@@ -110,6 +110,8 @@ var BGS = (function () {
         { name: 'Move to Done', type: 'bool', optional: true },
         // Omar, 24 Nov 2026: Taxes dashboard (legal ETA figures) – only people ticked here
         { name: 'Taxes Dashboard', type: 'bool', optional: true },
+        // KPIs tab (Omar, 30 Nov 2026): a manager sees the KPIs of the people who report to them
+        { name: 'Reports To', type: 'ref', ref: 'Users', optional: true },
         // Omar, 26 Nov 2026: who may bring a rejected project back
         { name: 'Restore Rejected', type: 'bool', optional: true }
       ]
@@ -382,7 +384,7 @@ var BGS = (function () {
         // R013: the promise to the client is set before execution and then kept fixed,
         // so on-time delivery is measured against what was promised
         case 'Committed_Due_Date':
-          r.visible = fromStage(S3); r.editable = same(st, S3); break;
+          r.visible = fromStage(S4) && !isBlank(row[col]); r.editable = false; break;
         case 'Quoted_Cost': case 'Quoted_Price': case 'Quoted_Margin':
           r.visible = fromStage(S4) && !isBlank(row[col]); break;
         case 'WfP_Date':
@@ -408,7 +410,8 @@ var BGS = (function () {
         case 'Delivered': case 'Execution_Photos':
           r.visible = fromExec; break;
         case 'Delivery_Date':
-          r.visible = fromPricing; break;
+          // Omar, 1 Dec 2026: promised date = execution date + lead time, set by the server
+          r.visible = fromExec; r.editable = false; break;
       }
     } else if (table === 'Action Tracker') {
       if (col === 'Action #') { r.visible = false; r.editable = false; }
@@ -494,10 +497,7 @@ var BGS = (function () {
     { name: 'Move to Executing', from: S3, to: S4, access: 'moveToExecuting',
       sets: { 'Execution_Started_At': 'today' },
       check: function (p, d) {
-        var out = isBlank(p.PO_No) ? ['PO Number is empty'] : [];
-        // R013: needed for the on-time KPI. d.noCommittedColumn = the sheet has no column yet
-        if (isBlank(p.Committed_Due_Date) && !(d && d.noCommittedColumn)) out.push('Committed Due Date is empty');
-        return out;
+        return isBlank(p.PO_No) ? ['PO Number is empty'] : [];
       } },
     { name: 'Move to Waiting for Payment', from: S4, to: S5, access: 'moveToPayment',
       check: function (p, d) {
