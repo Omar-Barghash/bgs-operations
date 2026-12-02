@@ -116,7 +116,9 @@ var BGS = (function () {
         { name: 'Restore Rejected', type: 'bool', optional: true },
         // Omar, 2 Dec 2026: the contact line at the bottom of a quotation ("Omar Barghash: 0122...")
         { name: 'Full Name', type: 'text', optional: true },
-        { name: 'Phone', type: 'text', optional: true }
+        { name: 'Phone', type: 'text', optional: true },
+        // Omar, 2 Dec 2026: the title under the name in email signatures
+        { name: 'Job Title', type: 'text', optional: true }
       ]
     },
     // Omar, 29 Nov 2026: every change of an action's Due Date, with the reason given
@@ -711,7 +713,6 @@ var BGS = (function () {
     (items || []).forEach(function (it) { var d = Number(it.Lead_Time_Days); if (!isNaN(d) && d > lead) lead = d; });
     return [
       'Time of delivery: ' + (lead > 0 ? lead + ' days' : 'to be agreed') + ' after receiving the PO.',
-      'Price includes design fees.',
       'Any change in quantities may affect the price.'
     ];
   }
