@@ -201,10 +201,13 @@ var BGS = (function () {
       ]
     },
     'Lists': {
-      sheet: 'Lists', key: 'Company', keyType: 'text', label: 'Company',
+      // Omar, 2 Dec 2026: the tab is renamed "Companies"; "Lists" is still read until then
+      sheet: 'Companies', oldSheet: 'Lists', key: 'Company', keyType: 'text', label: 'Company',
       columns: [
         { name: 'Company', type: 'text' },
         { name: 'Company Code', type: 'text' },
+        // Omar, 2 Dec 2026: payment terms belong to the company (days), not to each customer
+        { name: 'Payment Terms', type: 'number', label: 'Payment Terms (days)', optional: true },
         { name: 'Item_Type', type: 'text', label: 'Item Type', optional: true }
       ]
     },
@@ -214,8 +217,6 @@ var BGS = (function () {
         { name: 'Customer', type: 'text' },
         { name: 'Company', type: 'ref', ref: 'Lists' },
         { name: 'Active', type: 'bool' },
-        // R013 (Omar, 1 Dec 2026): the customer's payment terms, for "collection on terms"
-        { name: 'Payment_Terms_Days', type: 'number', label: 'Payment Terms (days)', optional: true },
         // Omar, 2 Dec 2026: where "Email Quotation" sends the quotation
         { name: 'Email', type: 'email', optional: true }
       ]
@@ -423,9 +424,9 @@ var BGS = (function () {
       if (col === 'Project #') { r.visible = !!ctx.isNew; r.editable = !!ctx.isNew; }
     } else if (table === 'Users') {
       r.editable = PERM.manageUsers(user);
-    } else if (table === 'Customers') {
-      // R013: payment terms are a finance setting
-      if (col === 'Payment_Terms_Days') r.editable = PERM.seeFinance(user);
+    } else if (table === 'Lists') {
+      // R013: payment terms are a finance setting (kept per company, Omar 2 Dec 2026)
+      if (col === 'Payment Terms') r.editable = PERM.seeFinance(user);
     }
     // a key that the user types (e.g. a new Company) can be set only when creating
     var sch = SCHEMA[table];
