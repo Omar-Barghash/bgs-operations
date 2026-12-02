@@ -7,6 +7,7 @@ import { model, enqueue, syncNow, pendingCount, attentionCount, discardChange, r
 import { renderForm, fieldList, findRecord, ruleFor, refHref, humanTable, valueNode, projectTotal, lineTotal } from './fields.js';
 import { CONFIG } from './config.js';
 import { call } from './api.js';
+import { quoteButton } from './quote.js';
 
 const B = window.BGS;
 const S = B.S;
@@ -282,6 +283,8 @@ export function projectScreen(key) {
         toast('Brought back to ' + stageShort(to) + '.');
       } }, iconEl('back'), 'Bring back'));
     }
+    // Omar, 2 Dec 2026: Email Quotation, only in Pricing and only for people who may set the quotation
+    if (!isTemp(pnum) && B.same(p.Stage, S.S2) && ruleFor('Projects', 'Quotation_No', p).editable) bar.append(quoteButton(p, data.items));
     bar.append(h('a', { class: 'btn', href: '#/edit/Projects/' + encodeURIComponent(pnum) }, iconEl('edit'), 'Edit'));
     if (B.canReject(p)) {
       bar.append(h('button', { class: 'btn danger', onclick: async () => {

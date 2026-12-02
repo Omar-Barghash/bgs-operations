@@ -113,7 +113,10 @@ var BGS = (function () {
         // KPIs tab (Omar, 30 Nov 2026): a manager sees the KPIs of the people who report to them
         { name: 'Reports To', type: 'ref', ref: 'Users', optional: true },
         // Omar, 26 Nov 2026: who may bring a rejected project back
-        { name: 'Restore Rejected', type: 'bool', optional: true }
+        { name: 'Restore Rejected', type: 'bool', optional: true },
+        // Omar, 2 Dec 2026: the contact line at the bottom of a quotation ("Omar Barghash: 0122...")
+        { name: 'Full Name', type: 'text', optional: true },
+        { name: 'Phone', type: 'text', optional: true }
       ]
     },
     // Omar, 29 Nov 2026: every change of an action's Due Date, with the reason given
@@ -212,7 +215,9 @@ var BGS = (function () {
         { name: 'Company', type: 'ref', ref: 'Lists' },
         { name: 'Active', type: 'bool' },
         // R013 (Omar, 1 Dec 2026): the customer's payment terms, for "collection on terms"
-        { name: 'Payment_Terms_Days', type: 'number', label: 'Payment Terms (days)', optional: true }
+        { name: 'Payment_Terms_Days', type: 'number', label: 'Payment Terms (days)', optional: true },
+        // Omar, 2 Dec 2026: where "Email Quotation" sends the quotation
+        { name: 'Email', type: 'email', optional: true }
       ]
     },
     'Action Tracker': {
@@ -622,6 +627,95 @@ var BGS = (function () {
   }
   function fileJoin(list) { return list.join('\n'); }
 
+  /* ---------- Email Quotation (Omar, 2 Dec 2026, R0xx) ----------
+   * Quotation number = #XX-YYMMDD-## : XX = the BGS unit (TS Tasmim, GX Generix,
+   * EX Evexia), ## = that unit's serial on that day (01, 02 ...), counted from every
+   * number already in the Projects "Quotation Number" column (one cell can hold several). */
+  var QUOTE_UNITS = [
+    { code: 'TS', name: 'Tasmim', full: 'Tasmim Advertising Solutions' },
+    { code: 'GX', name: 'Generix', full: 'Generix for Trading and Contracting' },
+    { code: 'EX', name: 'Evexίa', full: 'Evexίa' }
+  ];
+  function quoteUnit(code) { for (var i = 0; i < QUOTE_UNITS.length; i++) { if (same(QUOTE_UNITS[i].code, code)) return QUOTE_UNITS[i]; } return null; }
+  /* Which unit usually quotes each item category (Decided by Omar, 2 Dec 2026: Tasmim
+   * prints and signs, Generix fabricates and supplies uniforms, Evexia runs events and gifts). */
+  var QUOTE_UNIT_BY_TYPE = {
+    'acrylic': 'TS', 'vinyl': 'TS', 'banner': 'TS', 'rollups': 'TS', 'paper printouts': 'TS', 'shadow board': 'TS',
+    'metal work': 'GX', 'stainless steel': 'GX', 'polycarbonate': 'GX', 'wood': 'GX', 'uniform': 'GX', // Omar, 2 Dec 2026
+    'giveaways': 'EX', 'rentals': 'EX'
+  };
+  var EVENT_WORDS = /(lunch|dinner|breakfast|catering|cake|flower|trophy|workshop|visit|tour|ticket|celebration|farewell|massage|juice|coffee|sweets|event|team ?building|moderator)/i;
+  function itemQuoteUnit(item) {
+    var t = norm(item && item.Item_Type).toLowerCase();
+    if (QUOTE_UNIT_BY_TYPE[t]) return QUOTE_UNIT_BY_TYPE[t];
+    if (t === 'others' || t === '') return EVENT_WORDS.test(norm(item && item.Item_Name)) ? 'EX' : null;
+    return null; // Logistics (delivery) follows the rest of the quotation
+  }
+  /* Suggested unit: the one with the largest quoted value (qty x selling price);
+   * items without a price count 1 each. Tasmim when nothing points anywhere. */
+  function suggestQuoteUnit(items) {
+    var score = { TS: 0, GX: 0, EX: 0 }, any = false;
+    (items || []).forEach(function (it) {
+      var u = itemQuoteUnit(it);
+      if (!u) return;
+      var v = Number(it.Qty) * Number(it.Selling_Price);
+      score[u] += (isNaN(v) || v <= 0) ? 1 : v + 1; any = true;
+    });
+    if (!any) return 'TS';
+    return ['TS', 'GX', 'EX'].reduce(function (best, u) { return score[u] > score[best] ? u : best; }, 'TS');
+  }
+  /* dateIso = 'yyyy-MM-dd'; existing = list of Quotation Number cells. */
+  function nextQuotationNo(unit, dateIso, existing) {
+    var code = norm(unit).toUpperCase();
+    var ymd = norm(dateIso).replace(/-/g, '').slice(2, 8);
+    var re = new RegExp('#\\s*' + code + '-' + ymd + '-(\\d+)', 'gi'), max = 0;
+    (existing || []).forEach(function (cell) {
+      var s = norm(cell), m;
+      re.lastIndex = 0;
+      while ((m = re.exec(s))) { var n = parseInt(m[1], 10); if (n > max) max = n; }
+    });
+    var next = String(max + 1); if (next.length < 2) next = '0' + next;
+    return '#' + code + '-' + ymd + '-' + next;
+  }
+  /* Quotation lines: every item, quantity x selling price (per unit). */
+  function quoteLines(items) {
+    return (items || []).slice().sort(function (a, b) { return norm(a.Item_ID).localeCompare(norm(b.Item_ID)); }).map(function (it) {
+      var qty = Number(it.Qty), price = Number(it.Selling_Price);
+      qty = isNaN(qty) ? 0 : qty; price = isNaN(price) ? 0 : price;
+      return { id: norm(it.Item_ID), name: norm(it.Item_Name), spec: norm(it.Specification), qty: qty, price: price, total: Math.round(qty * price * 100) / 100 };
+    });
+  }
+  function quoteTotals(lines) {
+    var sub = 0; lines.forEach(function (l) { sub += l.total; });
+    sub = Math.round(sub * 100) / 100;
+    var vat = Math.round(sub * 0.14 * 100) / 100;
+    return { subtotal: sub, vat: vat, total: Math.round((sub + vat) * 100) / 100 };
+  }
+  /* What still blocks a quotation (empty list = ready). */
+  function quoteProblems(project, items) {
+    var out = [];
+    if (!same(project && project.Stage, S2)) out.push('The project must be in Pricing.');
+    if (!items || !items.length) out.push('The project has no items.');
+    itemNeeds(items || [], function (it) {
+      var n = [], q = Number(it.Qty), sp = Number(it.Selling_Price);
+      if (isBlank(it.Qty) || isNaN(q) || q <= 0) n.push('Qty');
+      if (isBlank(it.Selling_Price) || isNaN(sp) || sp <= 0) n.push('Selling Price');
+      return n;
+    }).forEach(function (x) { out.push(x); });
+    return out;
+  }
+  /* Terms (Omar, 2 Dec 2026: automatic). Lead times are calendar days. */
+  function quoteTerms(items) {
+    var lead = 0;
+    (items || []).forEach(function (it) { var d = Number(it.Lead_Time_Days); if (!isNaN(d) && d > lead) lead = d; });
+    return [
+      'Time of delivery: ' + (lead > 0 ? lead + ' days' : 'to be agreed') + ' after receiving the PO.',
+      'Price includes design fees.',
+      'Any change in quantities may affect the price.'
+    ];
+  }
+  function validEmail(v) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(norm(v)); }
+
   /* SOURCE: BD Project Name initial value */
   function bdProjectName(pnum, companyCode, projectName) {
     return pnum + '. ' + norm(companyCode) + ' - ' + norm(projectName);
@@ -637,6 +731,8 @@ var BGS = (function () {
     fieldRule: fieldRule, canAdd: canAdd, canDelete: canDelete,
     customersForCompany: customersForCompany, nextMove: nextMove, moveAccessNote: moveAccessNote, ACCESS: ACCESS, can: can, accessFromRow: accessFromRow, previousStage: previousStage, moveTo: moveTo, canReject: canReject, dueDateChanged: dueDateChanged, justificationError: justificationError, JUSTIFICATION_MIN: JUSTIFICATION_MIN, RESTORE_STAGES: RESTORE_STAGES, canRestore: canRestore, rejectedFrom: rejectedFrom,
     isOpenAction: isOpenAction, statusForNewAction: statusForNewAction, statusAfterEdit: statusAfterEdit,
-    sellingPriceRule: sellingPriceRule, photoOptional: photoOptional, bdProjectName: bdProjectName
+    sellingPriceRule: sellingPriceRule, photoOptional: photoOptional, bdProjectName: bdProjectName,
+    QUOTE_UNITS: QUOTE_UNITS, quoteUnit: quoteUnit, itemQuoteUnit: itemQuoteUnit, suggestQuoteUnit: suggestQuoteUnit, nextQuotationNo: nextQuotationNo,
+    quoteLines: quoteLines, quoteTotals: quoteTotals, quoteProblems: quoteProblems, quoteTerms: quoteTerms, validEmail: validEmail
   };
 })();

@@ -1,6 +1,7 @@
 /* BGS Operations — start-up, navigation and sign-in. */
 import { h, icon, toast } from './ui.js';
 import { call } from './api.js';
+import { handleOutlookReturn } from './quote.js';
 import { model, onChange, loadFromPhone, signedIn, syncNow, startBackgroundSync, pendingCount, attentionCount } from './sync.js';
 import * as S from './screens.js';
 import { CONFIG } from './config.js';
@@ -237,6 +238,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   startBackgroundSync();
   removeOldChat();
   if (model.token) syncNow();
+  handleOutlookReturn();
   window.BGS_DEBUG = { model, syncNow, version: CONFIG.APP_VERSION, rules: B };
 })();
 

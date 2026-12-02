@@ -6,11 +6,11 @@
  * Phones pick up new files automatically when online. When you publish an
  * update, also change VERSION below (and APP_VERSION in config.js) so the
  * saved offline copy is refreshed and phones show "Reload".               */
-const VERSION = '1.16.1';
+const VERSION = '1.17.0';
 const CACHE = 'bgs-ops-' + VERSION;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'app.css',
-  'shared.js', 'config.js', 'api.js', 'store.js', 'sync.js', 'ui.js', 'fields.js', 'files.js', 'screens.js', 'app.js',
+  'shared.js', 'config.js', 'api.js', 'store.js', 'sync.js', 'ui.js', 'fields.js', 'files.js', 'screens.js', 'quote.js', 'app.js',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'
 ];
 
