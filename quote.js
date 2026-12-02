@@ -39,6 +39,11 @@ async function openQuoteDialog(p, items) {
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'off', value: (customer && customer.Email) || '', 'aria-label': 'Customer email', placeholder: 'name@company.com' });
   const err = h('div', { class: 'error-text', hidden: true });
   const save = h('input', { type: 'checkbox', checked: true });
+  // Omar, 2 Dec 2026: optional payment terms (from the company) and up to 2 extra terms
+  const company = p.Company ? findRecord('Lists', p.Company) : null;
+  const payment = h('input', { class: 'input', type: 'text', value: B.companyPaymentTerms(company), 'aria-label': 'Payment terms', placeholder: 'e.g. 60 days from invoice date' });
+  const extra1 = h('input', { class: 'input', type: 'text', 'aria-label': 'Extra term 1', placeholder: 'Optional' });
+  const extra2 = h('input', { class: 'input', type: 'text', 'aria-label': 'Extra term 2', placeholder: 'Optional' });
   function unit() { const c = choices.querySelector('input[name="quote-unit"]:checked'); return c ? c.value : suggested; }
   function showNumber() { preview.textContent = 'Number: ' + B.nextQuotationNo(unit(), iso, numbers) + ' (final number given by the server)  ·  Total incl. 14% VAT: ' + fmtMoney(totals.total); }
   showNumber();
@@ -46,7 +51,10 @@ async function openQuoteDialog(p, items) {
     h('div', { class: 'lbl' }, 'Quotation from'), choices, preview,
     h('div', { class: 'form', style: 'padding:0;margin-top:10px' },
       h('label', { class: 'lbl' }, 'To (' + (p.Customer || 'customer') + ')', h('span', { class: 'req' }, ' *')), email, err,
-      customer ? h('label', { class: 'check-line', style: 'display:flex;gap:8px;align-items:center;margin-top:6px' }, save, 'Save as ' + p.Customer + '\'s email') : null),
+      customer ? h('label', { class: 'check-line', style: 'display:flex;gap:8px;align-items:center;margin-top:6px' }, save, 'Save as ' + p.Customer + '\'s email') : null,
+      h('label', { class: 'lbl', style: 'margin-top:10px' }, 'Payment terms (optional)'), payment,
+      h('label', { class: 'lbl', style: 'margin-top:10px' }, 'Extra term 1 (optional)'), extra1,
+      h('label', { class: 'lbl', style: 'margin-top:10px' }, 'Extra term 2 (optional)'), extra2),
     h('p', { class: 'hint' }, 'A draft opens in your Outlook with the PDF attached, copying Omar and Farida. Nothing is sent until you press Send there.'));
   let ok = false;
   while (!ok) {
@@ -54,7 +62,8 @@ async function openQuoteDialog(p, items) {
     ok = B.validEmail(email.value);
     err.hidden = ok; err.textContent = ok ? '' : 'Enter the customer\'s email address.';
   }
-  await runQuotation({ key: p['P#'], unit: unit(), to: email.value.trim(), saveEmail: !!(customer && save.checked), requestId: uuid() });
+  await runQuotation({ key: p['P#'], unit: unit(), to: email.value.trim(), saveEmail: !!(customer && save.checked),
+    paymentTerms: payment.value.trim(), extraTerms: [extra1.value.trim(), extra2.value.trim()].filter(Boolean), requestId: uuid() });
 }
 
 export async function runQuotation(req) {

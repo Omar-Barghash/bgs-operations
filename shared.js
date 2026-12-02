@@ -210,6 +210,9 @@ var BGS = (function () {
         { name: 'Company Code', type: 'text' },
         // Omar, 2 Dec 2026: payment terms belong to the company (days), not to each customer
         { name: 'Payment Terms', type: 'number', label: 'Payment Terms (days)', optional: true },
+        // Omar, 2 Dec 2026: shown on quotations
+        { name: 'BGS Vendor Code', type: 'text', optional: true },
+        { name: 'Payment Terms in Letters', type: 'text', label: 'Payment Terms (words)', optional: true },
         { name: 'Item_Type', type: 'text', label: 'Item Type', optional: true }
       ]
     },
@@ -428,7 +431,7 @@ var BGS = (function () {
       r.editable = PERM.manageUsers(user);
     } else if (table === 'Lists') {
       // R013: payment terms are a finance setting (kept per company, Omar 2 Dec 2026)
-      if (col === 'Payment Terms') r.editable = PERM.seeFinance(user);
+      if (col === 'Payment Terms' || col === 'Payment Terms in Letters') r.editable = PERM.seeFinance(user);
     }
     // a key that the user types (e.g. a new Company) can be set only when creating
     var sch = SCHEMA[table];
@@ -708,13 +711,29 @@ var BGS = (function () {
     return out;
   }
   /* Terms (Omar, 2 Dec 2026: automatic). Lead times are calendar days. */
-  function quoteTerms(items) {
+  function quoteTerms(items, opts) {
+    opts = opts || {};
     var lead = 0;
     (items || []).forEach(function (it) { var d = Number(it.Lead_Time_Days); if (!isNaN(d) && d > lead) lead = d; });
-    return [
-      'Time of delivery: ' + (lead > 0 ? lead + ' days' : 'to be agreed') + ' after receiving the PO.',
-      'Any change in quantities may affect the price.'
-    ];
+    var out = ['Time of delivery: ' + (lead > 0 ? lead + ' days' : 'to be agreed') + ' after receiving the PO.'];
+    var pay = norm(opts.payment);
+    if (pay) out.push('Payment terms: ' + pay.replace(/\.$/, '') + '.');
+    out.push('Any change in quantities may affect the price.');
+    (opts.extra || []).forEach(function (t) { t = norm(t); if (t) out.push(/[.!?]$/.test(t) ? t : t + '.'); });
+    return out;
+  }
+  /* Suggested payment terms for the quotation: the company's own wording, else its days. */
+  function companyPaymentTerms(company) {
+    if (!company) return '';
+    var words = norm(company['Payment Terms in Letters']);
+    if (words) return words;
+    var d = Number(company['Payment Terms']);
+    return (!isBlank(company['Payment Terms']) && !isNaN(d) && d > 0) ? d + ' days from invoice date' : '';
+  }
+  /* 2 Dec 2026 -> "02-Dec.-2026" (Omar's date style on quotations) */
+  function quoteDate(iso) {
+    var p = norm(iso).split('-'), m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(p[1]) - 1];
+    return p.length === 3 && m ? p[2] + '-' + m + '.-' + p[0] : norm(iso);
   }
   function validEmail(v) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(norm(v)); }
 
@@ -735,6 +754,6 @@ var BGS = (function () {
     isOpenAction: isOpenAction, statusForNewAction: statusForNewAction, statusAfterEdit: statusAfterEdit,
     sellingPriceRule: sellingPriceRule, photoOptional: photoOptional, bdProjectName: bdProjectName,
     QUOTE_UNITS: QUOTE_UNITS, quoteUnit: quoteUnit, itemQuoteUnit: itemQuoteUnit, suggestQuoteUnit: suggestQuoteUnit, nextQuotationNo: nextQuotationNo,
-    quoteLines: quoteLines, quoteTotals: quoteTotals, quoteProblems: quoteProblems, quoteTerms: quoteTerms, validEmail: validEmail
+    quoteLines: quoteLines, quoteTotals: quoteTotals, quoteProblems: quoteProblems, quoteTerms: quoteTerms, companyPaymentTerms: companyPaymentTerms, quoteDate: quoteDate, validEmail: validEmail
   };
 })();
