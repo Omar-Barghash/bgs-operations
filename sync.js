@@ -28,7 +28,9 @@ export const model = {
   lastSync: null,
   status: 'idle',        // idle | syncing | synced | offline | failed
   statusMessage: '',
-  kpis: null,            // Omar, 6 Dec 2026: this month's KPIs from the last sync { at, data } (memory only, never stored)
+  kpis: null,            // Omar, 6 Dec 2026: this month's KPIs from the last sync { at, data } (kept on the phone)
+  kpiMonths: {},         // other months viewed: month -> { at, data, who } (kept on the phone)
+  taxes: null,           // Taxes figures { at, data, who } (kept on the phone)
   ready: false
 };
 
@@ -47,10 +49,15 @@ function emit(kind, detail) { listeners.forEach(fn => { try { fn(kind, detail); 
 /* ---------------- start-up and sign-in ---------------- */
 
 export async function loadFromPhone() {
-  const [token, user, perms, snapshot, lastSync, today, outbox, conflicts] = await Promise.all([
+  const [token, user, perms, snapshot, lastSync, today, outbox, conflicts, kpis, kpiMonths, taxes] = await Promise.all([
     store.get('token'), store.get('user'), store.get('perms'), store.get('tables'), store.get('lastSync'), store.get('today'),
-    store.outboxAll(), store.conflictsAll()
+    store.outboxAll(), store.conflictsAll(),
+    // Omar, 6 Dec 2026: KPIs and Taxes are kept on the phone so their tabs open at once
+    store.get('kpis').catch(() => null), store.get('kpiMonths').catch(() => null), store.get('taxes').catch(() => null)
   ]);
+  model.kpis = kpis || null;
+  model.kpiMonths = kpiMonths || {};
+  model.taxes = taxes || null;
   model.token = token || null;
   model.user = user || null;
   model.perms = perms || {};
@@ -75,7 +82,7 @@ export async function signOut() {
   const t = model.token;
   try { if (t) await call('logout', {}, t); } catch (e) { /* signing out locally is enough */ }
   await store.clearAll();
-  Object.assign(model, { token: null, user: null, perms: {}, snapshot: emptyTables(), view: emptyTables(), outbox: [], conflicts: [], lastSync: null, status: 'idle', statusMessage: '', kpis: null });
+  Object.assign(model, { token: null, user: null, perms: {}, snapshot: emptyTables(), view: emptyTables(), outbox: [], conflicts: [], lastSync: null, status: 'idle', statusMessage: '', kpis: null, kpiMonths: {}, taxes: null });
   emit('change');
 }
 
@@ -241,7 +248,7 @@ export function syncNow() {
       model.snapshot = Object.assign(emptyTables(), data.tables);
       model.user = data.user; model.perms = data.perms; model.today = data.today || localToday();
       model.lastSync = new Date().toISOString();
-      if (data.kpis && data.kpis.month) model.kpis = { at: Date.now(), data: data.kpis };
+      if (data.kpis && data.kpis.month) { model.kpis = { at: Date.now(), data: data.kpis }; store.set('kpis', model.kpis).catch(() => {}); }
       await Promise.all([store.set('tables', model.snapshot), store.set('user', model.user), store.set('perms', model.perms), store.set('lastSync', model.lastSync), store.set('today', model.today)]);
       rebuildView();
       emit('change');

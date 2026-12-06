@@ -16,8 +16,8 @@ let needsLogin = false;
  * #/projects          Projects, all stages (Management)
  * #/actions           Actions dashboard
  * #/cs                Customer Satisfaction form (CS roles)
- * #/taxes?m=yyyy-MM[&v=year]   Taxes dashboard, month or year view (ticked users only; online)
- * #/kpis?m=yyyy-MM             KPIs: own card, a manager's team, everyone for Manage Users (online)
+ * #/taxes?m=yyyy-MM[&v=year]   Taxes dashboard, month or year view (ticked users only; last figures kept on the phone)
+ * #/kpis?m=yyyy-MM             KPIs: own card, a manager's team, everyone for Manage Users (last figures kept on the phone)
  * #/p/<P#>            project        #/i/<Item #>   item
  * #/a/<Action #>      action         #/r/<table>/<key>  any other record
  * #/actions/at/<location>?who=<name>   open actions of one person at one location

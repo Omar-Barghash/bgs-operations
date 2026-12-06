@@ -3,6 +3,7 @@
  * live = true means the screen redraws itself when new data arrives
  * (forms are not live, so typing is never interrupted). */
 import { h, iconEl, icon, toast, confirmDialog, promptDialog, fmtDate, fmtMoney, fmtNumber, relTime, stageShort } from './ui.js';
+import { store } from './store.js';
 import { model, enqueue, syncNow, pendingCount, attentionCount, discardChange, retryChange, keepMine, keepTheirs, signOut, isTemp, newTempKey } from './sync.js';
 import { renderForm, fieldList, findRecord, ruleFor, refHref, humanTable, valueNode, projectTotal, lineTotal } from './fields.js';
 import { CONFIG } from './config.js';
@@ -808,7 +809,7 @@ function conflictCard(k) {
 
 /* ================= taxes dashboard (Omar, 24 Nov 2026) =================
  * Legal figures from the ETA e-invoicing portal (ETA Legal Accounting sheet,
- * updated every hour). Read live from the server, never stored on the phone.
+ * updated every hour). Read from the server and kept on the phone (Omar, 6 Dec 2026).
  *  - profit of the month from Valid reported documents: sales − purchases,
  *    credit notes reduce and debit notes add; all ex-VAT;
  *  - the total tax gap and the categories that make up the top 80% of it, in kEGP. */
@@ -819,11 +820,10 @@ function monthLabel(ym) { const [y, m] = ym.split('-').map(Number); return MONTH
 const egp = v => fmtNumber(Math.round(v)) + ' EGP';
 const kegp = v => fmtNumber(Math.round(v)) + ' kEGP';
 /* v1.10.1 (Omar, 24 Nov 2026): one download brings every month; it is kept in memory for
- * 10 minutes, so moving between months is instant. Never stored on the phone. */
+ * 10 minutes, so moving between months is instant. Kept on the phone since 1.18.1 (Omar, 6 Dec 2026). */
 const TAXES_FRESH_MS = 10 * 60 * 1000;
-let taxesCache = null; // { at, data, who }
 let taxesLoading = null;
-const taxesFor = () => taxesCache && model.user && taxesCache.who === model.user.email ? taxesCache : null;
+const taxesFor = () => { const c = model.taxes; return c && model.user && c.who === model.user.email ? c : null; };
 /** Fetch the Taxes figures (all months in one call) unless fresh ones are in memory. */
 export function warmTaxes(force) {
   if (!model.token || !model.perms || !model.perms.seeTaxes) return Promise.resolve(null);
@@ -832,7 +832,7 @@ export function warmTaxes(force) {
   if (taxesLoading) return taxesLoading;
   const who = model.user && model.user.email;
   taxesLoading = call('taxes', { month: thisMonth() }, model.token)
-    .then(d => { taxesCache = { at: Date.now(), data: d, who }; return d; })
+    .then(d => { model.taxes = { at: Date.now(), data: d, who }; store.set('taxes', model.taxes).catch(() => {}); return d; })
     .finally(() => { taxesLoading = null; });
   return taxesLoading;
 }
@@ -910,7 +910,7 @@ export function taxesScreen(monthParam, viewParam) {
   function fail(e) {
     body.innerHTML = '';
     const offline = e && (e.code === 'NETWORK' || (typeof navigator !== 'undefined' && navigator.onLine === false));
-    body.append(h('div', { class: 'banner ' + (offline ? 'warn' : 'error') }, offline ? 'The Taxes tab needs an internet connection. It is not stored on the phone.' : (e && e.message) || 'Could not load the figures.'),
+    body.append(h('div', { class: 'banner ' + (offline ? 'warn' : 'error') }, offline ? 'The Taxes tab needs an internet connection the first time. After that the last figures stay on this phone.' : (e && e.message) || 'Could not load the figures.'),
       h('div', { class: 'actions-bar' }, h('button', { class: 'btn primary', onclick: () => load(true) }, iconEl('refresh'), 'Try again')));
   }
   // Omar, 6 Dec 2026 (too slow): the last figures show at once, then are refreshed in the
@@ -935,9 +935,9 @@ export function taxesScreen(monthParam, viewParam) {
 /* ================= KPIs (Omar, 1 Dec 2026; 2027 People Plan, APR-001) =================
  * Each person's monthly KPIs and bonus, worked out by the server from the app's own data
  * (and actual costs from Costs & Suppliers). Practice view until January 2027: nothing is
- * paid before then. Each person sees their own card; a manager sees their team. Online only. */
+ * paid before then. Each person sees their own card; a manager sees their team. The last figures are kept on the phone. */
 const KPI_FRESH_MS = 60 * 1000;
-const kpiCache = {}; // month -> { at, data, who }
+// other months: model.kpiMonths (month -> { at, data, who }), kept on the phone (Omar, 6 Dec 2026)
 export function kpisScreen(monthParam) {
   const month = /^\d{4}-\d{2}$/.test(monthParam || '') ? monthParam : thisMonth();
   const node = h('div');
@@ -997,7 +997,7 @@ export function kpisScreen(monthParam) {
   function fail(e) {
     body.innerHTML = '';
     const offline = e && (e.code === 'NETWORK' || (typeof navigator !== 'undefined' && navigator.onLine === false));
-    body.append(h('div', { class: 'banner ' + (offline ? 'warn' : 'error') }, offline ? 'The KPIs tab needs an internet connection. It is not stored on the phone.' : (e && e.message) || 'Could not work out the KPIs.'),
+    body.append(h('div', { class: 'banner ' + (offline ? 'warn' : 'error') }, offline ? 'The KPIs for this month need an internet connection the first time. After that the last figures stay on this phone.' : (e && e.message) || 'Could not work out the KPIs.'),
       h('div', { class: 'actions-bar' }, h('button', { class: 'btn primary', onclick: () => load(true) }, iconEl('refresh'), 'Try again')));
   }
   // Omar, 6 Dec 2026 (slow, and not up to date): this month's KPIs now come with every sync
@@ -1006,7 +1006,7 @@ export function kpisScreen(monthParam) {
   function cached() {
     const who = model.user && model.user.email;
     const m = model.kpis;
-    const c = kpiCache[month];
+    const c = (model.kpiMonths || {})[month];
     const fromSync = m && m.data && m.data.month === month ? m : null;
     const own = c && c.who === who ? c : null;
     if (fromSync && own) return fromSync.at >= own.at ? fromSync : own;
@@ -1022,7 +1022,7 @@ export function kpisScreen(monthParam) {
       body.innerHTML = ''; body.append(h('p', { class: 'note' }, 'Working out the KPIs…'));
     }
     const who = model.user && model.user.email;
-    call('kpis', { month }, model.token).then(d => { kpiCache[month] = { at: Date.now(), data: d, who }; if (node.isConnected || !c) draw(d); },
+    call('kpis', { month }, model.token).then(d => { model.kpiMonths = Object.assign({}, model.kpiMonths, { [month]: { at: Date.now(), data: d, who } }); store.set('kpiMonths', model.kpiMonths).catch(() => {}); if (node.isConnected || !c) draw(d); },
       e => { if (c) { const u = body.querySelector('.updating'); if (u) u.remove(); } else fail(e); });
   }
   load();
