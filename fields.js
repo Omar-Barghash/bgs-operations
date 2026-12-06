@@ -46,8 +46,9 @@ export function ruleFor(table, col, rec, isNew) {
 /* ---------- display of one value ---------- */
 export function valueNode(table, col, rec) {
   const c = B.column(table, col);
-  const v = rec[col];
+  let v = rec[col];
   if (v === '' || v === null || v === undefined) return h('span', { class: 'muted' }, '—');
+  if (B.isLatestOnly(table, col)) v = B.latestOf(v); // Omar, 6 Dec 2026: only the latest quotation
   if (c && (c.type === 'file' || c.type === 'image')) {
     const list = B.fileList(v);
     return list.length === 1 ? (list[0].startsWith('pending-upload:') ? h('span', { class: 'muted' }, 'Waiting to upload: ' + list[0].slice(15)) : list[0].split('/').pop()) : list.length + ' files';
@@ -59,6 +60,7 @@ export function valueNode(table, col, rec) {
     case 'number': case 'decimal': return fmtNumber(v);
     case 'bool': return v === true ? 'Yes' : v === false ? 'No' : String(v);
     case 'email': return h('a', { href: 'mailto:' + v }, String(v));
+    case 'longtext': return h('span', { class: 'note-text' }, String(v)); // keeps the lines as typed
     case 'ref': {
       const target = c.ref;
       if (target === 'Projects' && (Number(v) === 0 || v === '')) return h('span', { class: 'muted' }, '—');
@@ -92,7 +94,10 @@ export function fieldList(table, rec, cols) {
 /* A file field: every attached file with its own Open button, then "Add".
  * (Farida, 14 Oct 2026: several quotations / POs / invoices / photos per project.) */
 function fileRow(table, col, rec, rule) {
-  const list = B.fileList(rec[col]);
+  // Omar, 6 Dec 2026: latestOnly (Quotation) shows the newest file only; a new upload replaces it
+  // on the project and the older files stay in the project's Drive folder
+  const latestOnly = B.isLatestOnly(table, col);
+  const list = latestOnly ? B.fileList(B.latestOf(rec[col])) : B.fileList(rec[col]);
   const key = rec[B.SCHEMA[table].key];
   const type = B.column(table, col).type;
   const dd = h('dd', null);
@@ -104,7 +109,7 @@ function fileRow(table, col, rec, rule) {
     ul.append(h('li', null,
       h('button', { class: 'btn small', type: 'button', onclick: () => openFile(table, key, col, p) }, iconEl('file'), 'Open'),
       h('span', { class: 'file-name' }, p.split('/').pop()),
-      canEdit ? h('button', { class: 'file-x', type: 'button', 'aria-label': 'Remove ' + p.split('/').pop(), title: 'Remove from this list', onclick: async () => {
+      canEdit && !latestOnly ? h('button', { class: 'file-x', type: 'button', 'aria-label': 'Remove ' + p.split('/').pop(), title: 'Remove from this list', onclick: async () => {
         const ok = await confirmDialog({ title: 'Remove this file?', message: p.split('/').pop() + ' will be taken off this list. The file itself stays in Google Drive.', confirmText: 'Remove', danger: true });
         if (!ok) return;
         await enqueue({ op: 'removeFile', table, key, column: col, path: p }, 'Remove ' + p.split('/').pop());
@@ -112,23 +117,24 @@ function fileRow(table, col, rec, rule) {
   });
   if (list.length) dd.append(ul);
   const row = h('div', { class: 'field-row file' }, h('dt', null, B.labelOf(table, col)), dd);
-  if (canEdit && list.length < B.MAX_FILES) {
+  if (canEdit && (latestOnly || list.length < B.MAX_FILES)) {
     const add = async (f) => {
       await enqueue({ op: 'upload', table, key, column: col, fileName: f.name, mimeType: f.mimeType, data: f.data }, 'Upload ' + f.name);
-      toast('Added. It uploads when online.');
+      toast(latestOnly && list.length ? 'Replaced. The old file stays in the project folder. It uploads when online.' : 'Added. It uploads when online.');
     };
-    dd.append(filePickerButtons(type, add, list.length ? 'Add another' : 'Upload'));
-    dropTarget(row, type, add, B.MAX_FILES - list.length);
+    dd.append(filePickerButtons(type, add, latestOnly ? (list.length ? 'Upload new' : 'Upload') : list.length ? 'Add another' : 'Upload', latestOnly));
+    dropTarget(row, type, add, latestOnly ? 1 : B.MAX_FILES - list.length);
   }
+  if (latestOnly && list.length && canEdit) dd.append(h('div', { class: 'hint' }, 'Only the latest version shows here. Older versions stay in the project’s Drive folder.'));
   return row;
 }
 
 /* ---------- picking files and photos ---------- */
-export function filePickerButtons(type, onPicked, verb = 'Upload') {
+export function filePickerButtons(type, onPicked, verb = 'Upload', single = false) {
   const wrap = h('span', { class: 'filepick' });
   const make = (label, ic, accept, capture) => {
     // several files can be chosen at once (not with the camera)
-    const input = h('input', { type: 'file', accept, hidden: true, capture: capture || null, multiple: capture ? null : true });
+    const input = h('input', { type: 'file', accept, hidden: true, capture: capture || null, multiple: capture || single ? null : true });
     input.addEventListener('change', async () => {
       const picked = Array.from(input.files || []);
       input.value = '';
@@ -213,6 +219,8 @@ export function renderForm({ table, record, isNew, context = {}, onDone, submitT
   // project totals: empty in the form while they follow the items (Omar, 14 Oct 2026)
   if (table === 'Projects' && !isNew) TOTAL_COLS.forEach(col => { if (!record[col + '_Manual']) start[col] = ''; });
   const values = Object.assign({}, start);
+  // Omar, 6 Dec 2026: a latestOnly text (Quotation Number) is edited as its latest entry only
+  if (!isNew) def.columns.forEach(c => { if (c.latestOnly && c.type !== 'file' && !B.isBlank(values[c.name])) values[c.name] = B.latestOf(values[c.name]); });
   const files = {};
   const inputs = {};
   const errors = {};

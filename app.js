@@ -140,7 +140,12 @@ onChange((kind, detail) => {
     if (hash.includes(encodeURIComponent(detail.tmp))) location.replace(hash.replace(encodeURIComponent(detail.tmp), encodeURIComponent(detail.real)));
     return;
   }
-  if (kind === 'status') { if (root.contains(view)) { drawPill(); drawBanners(); } return; }
+  if (kind === 'status') {
+    // Omar, 6 Dec 2026: the Taxes figures are fetched in the background after a sync, so the tab opens at once
+    if (model.status === 'synced') S.warmTaxes(false).catch(() => {});
+    if (root.contains(view)) { drawPill(); drawBanners(); }
+    return;
+  }
   if (kind === 'change' && root.contains(view)) {
     drawPill(); drawTabs();
     if (current && current.live && current.redraw) {

@@ -44,7 +44,9 @@ var BGS = (function () {
         { name: 'Execution_Started_At', type: 'date', label: 'Execution Started At', auto: true },
         { name: 'Criticality', type: 'text' },
         { name: 'Contract#', type: 'text', label: 'Contract #' },
-        { name: 'Quotation_No', type: 'text', label: 'Quotation Number' },
+        // Omar, 6 Dec 2026: Quotation Number and Quotation file keep only the latest version;
+        // older quotation PDFs stay in the project's Drive folder
+        { name: 'Quotation_No', type: 'text', label: 'Quotation Number', latestOnly: true },
         { name: 'PO_No', type: 'text', label: 'PO Number' },
         { name: 'Invoice#', type: 'text', label: 'Invoice Number' },
         { name: 'Expected Cash In', type: 'date' },
@@ -52,7 +54,7 @@ var BGS = (function () {
         { name: 'Satisfaction_Completed', type: 'text', label: 'Satisfaction Completed' },
         { name: 'Created_By', type: 'email', label: 'Created By', auto: true },
         { name: 'Rejection Reason', type: 'text' },
-        { name: 'Quotation', type: 'file' },
+        { name: 'Quotation', type: 'file', latestOnly: true },
         { name: 'PO', type: 'file' },
         { name: 'Invoice', type: 'file' },
         // Omar, 14 Oct 2026: a SUMIF of the project's items, or a number typed by hand
@@ -78,7 +80,7 @@ var BGS = (function () {
         { name: 'Item_ID', type: 'text', label: 'Item #', auto: true },
         { name: 'Item_Name', type: 'text', label: 'Item Description' },
         { name: 'Item_Type', type: 'ref', ref: 'Item Type', label: 'Item Category' },
-        { name: 'Specification', type: 'text' },
+        { name: 'Specification', type: 'longtext' }, // Omar, 6 Dec 2026: several lines allowed
         { name: 'Qty', type: 'number' },
         { name: 'Lead_Time_Days', type: 'number', label: 'Lead Time in Days' },
         { name: 'Estimated_Cost', type: 'price', label: 'Estimated Cost (per unit)' }, // Omar, 15 Oct 2026: per unit, not the line total
@@ -632,6 +634,18 @@ var BGS = (function () {
     return String(v).split(/\r?\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x !== ''; });
   }
   function fileJoin(list) { return list.join('\n'); }
+  /* Omar, 6 Dec 2026: columns marked latestOnly show (and keep) only their newest entry,
+   * the last line of the cell. Older cells may hold several numbers on one line
+   * ("#EX-261202-02 #EX-261206-01"): then the last quotation number on that line. */
+  function isLatestOnly(table, col) { var c = column(table, col); return !!(c && c.latestOnly); }
+  function latestOf(v) {
+    var list = fileList(v);
+    if (!list.length) return '';
+    var last = list[list.length - 1];
+    var re = /#\s*[A-Z]{2}-\d{6}-\d+/gi, nums = last.match(re);
+    if (nums && nums.length > 1 && last.replace(re, '').replace(/[\s,;&\/+-]+/g, '') === '') return nums[nums.length - 1];
+    return last;
+  }
 
   /* ---------- Email Quotation (Omar, 2 Dec 2026, R0xx) ----------
    * Quotation number = #XX-YYMMDD-## : XX = the BGS unit (TS Tasmim, GX Generix,
@@ -748,7 +762,7 @@ var BGS = (function () {
     norm: norm, same: same, isBlank: isBlank, isTrue: isTrue, inList: inList,
     column: column, labelOf: labelOf, stageIndex: stageIndex,
     hiddenColumnsFor: hiddenColumnsFor, canSeeProject: canSeeProject,
-    fileList: fileList, fileJoin: fileJoin, MAX_FILES: MAX_FILES,
+    fileList: fileList, fileJoin: fileJoin, MAX_FILES: MAX_FILES, isLatestOnly: isLatestOnly, latestOf: latestOf,
     fieldRule: fieldRule, canAdd: canAdd, canDelete: canDelete,
     customersForCompany: customersForCompany, nextMove: nextMove, moveAccessNote: moveAccessNote, ACCESS: ACCESS, can: can, accessFromRow: accessFromRow, previousStage: previousStage, moveTo: moveTo, canReject: canReject, dueDateChanged: dueDateChanged, justificationError: justificationError, JUSTIFICATION_MIN: JUSTIFICATION_MIN, RESTORE_STAGES: RESTORE_STAGES, canRestore: canRestore, rejectedFrom: rejectedFrom,
     isOpenAction: isOpenAction, statusForNewAction: statusForNewAction, statusAfterEdit: statusAfterEdit,

@@ -28,6 +28,7 @@ export const model = {
   lastSync: null,
   status: 'idle',        // idle | syncing | synced | offline | failed
   statusMessage: '',
+  kpis: null,            // Omar, 6 Dec 2026: this month's KPIs from the last sync { at, data } (memory only, never stored)
   ready: false
 };
 
@@ -74,7 +75,7 @@ export async function signOut() {
   const t = model.token;
   try { if (t) await call('logout', {}, t); } catch (e) { /* signing out locally is enough */ }
   await store.clearAll();
-  Object.assign(model, { token: null, user: null, perms: {}, snapshot: emptyTables(), view: emptyTables(), outbox: [], conflicts: [], lastSync: null, status: 'idle', statusMessage: '' });
+  Object.assign(model, { token: null, user: null, perms: {}, snapshot: emptyTables(), view: emptyTables(), outbox: [], conflicts: [], lastSync: null, status: 'idle', statusMessage: '', kpis: null });
   emit('change');
 }
 
@@ -197,7 +198,9 @@ function applyLocal(t, ch) {
     const r = findIn(t, 'Action Tracker', ch.key); if (r) { r.Status = 'Completed'; mark(r); }
   } else if (ch.op === 'upload') {
     // files are added, never replaced: the new one shows as waiting at the end of the list
-    const r = findIn(t, ch.table, ch.key); if (r) { r[ch.column] = B.fileJoin(B.fileList(r[ch.column]).concat(['pending-upload:' + (ch.fileName || 'file')])); mark(r); }
+    // (latestOnly columns, Omar 6 Dec 2026: the new file takes the old one's place)
+    const r = findIn(t, ch.table, ch.key);
+    if (r) { const w = 'pending-upload:' + (ch.fileName || 'file'); r[ch.column] = B.isLatestOnly(ch.table, ch.column) ? w : B.fileJoin(B.fileList(r[ch.column]).concat([w])); mark(r); }
   } else if (ch.op === 'removeFile') {
     const r = findIn(t, ch.table, ch.key); if (r) { r[ch.column] = B.fileJoin(B.fileList(r[ch.column]).filter(p => p !== ch.path)); mark(r); }
   }
@@ -238,6 +241,7 @@ export function syncNow() {
       model.snapshot = Object.assign(emptyTables(), data.tables);
       model.user = data.user; model.perms = data.perms; model.today = data.today || localToday();
       model.lastSync = new Date().toISOString();
+      if (data.kpis && data.kpis.month) model.kpis = { at: Date.now(), data: data.kpis };
       await Promise.all([store.set('tables', model.snapshot), store.set('user', model.user), store.set('perms', model.perms), store.set('lastSync', model.lastSync), store.set('today', model.today)]);
       rebuildView();
       emit('change');
