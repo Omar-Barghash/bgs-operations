@@ -417,3 +417,10 @@ details.more[open] > summary::after { content: ' −'; }
 .gap-bar { height: 6px; background: var(--wash); border-radius: 3px; margin-top: 6px; overflow: hidden; }
 .gap-bar span { display: block; height: 100%; background: var(--sand-deep); border-radius: 3px; }
 .gap-row .main { min-width: 0; flex: 1; }
+
+/* R018 (13 Dec 2026): action verification and clean days */
+.totals .total.neg .total-value { color: var(--red); }
+.verify-bar { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.verify-group .group-head { color: var(--amber); }
+details.unclean summary { cursor: pointer; font-size: 14px; color: var(--red); padding: 6px 0; }
+details.unclean .row { cursor: default; }

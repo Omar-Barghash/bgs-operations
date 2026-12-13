@@ -138,6 +138,26 @@ var BGS = (function () {
         { name: 'Changed_At', type: 'datetime', label: 'Changed at', auto: true }
       ]
     },
+    // R018 (Omar, 13 Dec 2026, APR-002): every "Mark as complete" of an action, and the
+    // assigner's check of it. An action someone else gave you waits for that person to verify;
+    // your own actions close at once. Written only by the server; the tab is created on first use.
+    'Action_Verifications': {
+      sheet: 'Action_Verifications', key: 'Verification_ID', keyType: 'text', label: 'Verification_ID', parent: { table: 'Action Tracker', column: 'Action #' },
+      optionalSheet: true,
+      columns: [
+        { name: 'Verification_ID', type: 'text', label: 'Verification ID', auto: true },
+        { name: 'Action #', type: 'ref', ref: 'Action Tracker', label: 'Action #', auto: true },
+        { name: 'Project #', type: 'text', label: 'Project #', auto: true },
+        { name: 'Action', type: 'text', auto: true },
+        { name: 'Owner', type: 'text', auto: true },
+        { name: 'Verifier', type: 'text', label: 'To be verified by', auto: true },
+        { name: 'Completed_At', type: 'datetime', label: 'Marked complete at', auto: true },
+        { name: 'Result', type: 'text', auto: true },
+        { name: 'Reason', type: 'longtext', label: 'Reason (not verified)', auto: true },
+        { name: 'Decided_By', type: 'text', label: 'Checked by', auto: true },
+        { name: 'Decided_At', type: 'datetime', label: 'Checked at', auto: true }
+      ]
+    },
     // Omar, 6 Nov 2026: notes written inside a project, shown at the bottom of it
     'Project_Notes': {
       sheet: 'Project_Notes', key: 'Note_ID', keyType: 'text', label: 'Note_ID', parent: { table: 'Projects', column: 'Project_ID' },
@@ -447,11 +467,13 @@ var BGS = (function () {
     if (table === 'Users') return PERM.manageUsers(user);
     if (table === 'Due_Date_Changes') return false; // written only by the server, when a due date changes
     if (table === 'Owner_Changes') return false; // written only by the server, when the owner changes (R013)
+    if (table === 'Action_Verifications') return false; // written only by the server (R018)
     return true; // SOURCE: every table has an unrestricted "Add" action
   }
   function canDelete(table, user, row) {
     if (table === 'Due_Date_Changes') return false; // the log is kept (Omar, 29 Nov 2026)
     if (table === 'Owner_Changes') return false; // the log is kept (R013)
+    if (table === 'Action_Verifications') return false; // the log is kept (R018)
     if (table === 'Projects') return false; // SOURCE: ADDS_AND_UPDATES only
     // Omar, 6 Nov 2026: a note can be removed by the person who wrote it (or a user manager)
     if (table === 'Project_Notes') return !row || same(row.Created_By, user && user.name) || PERM.manageUsers(user);
@@ -590,18 +612,44 @@ var BGS = (function () {
 
   /* Due date changes (Omar, 29 Nov 2026): changing the Due Date of an existing
    * action needs a reason; every change is kept in Due_Date_Changes. */
-  var JUSTIFICATION_MIN = 5;
+  // R018 (Omar, 13 Dec 2026): a clear reason, in any words; empty, very short or meaningless
+  // text (one letter repeated, no real words) is refused. No list of reasons, no extra step.
+  var JUSTIFICATION_MIN = 10;
   function dueDateChanged(before, after) {
     return !isBlank(before) && norm(before).slice(0, 10) !== norm(after).slice(0, 10);
   }
   function justificationError(text) {
-    var t = isBlank(text) ? '' : String(text).trim();
-    if (t.length < JUSTIFICATION_MIN) return 'Write the reason for changing the due date (at least ' + JUSTIFICATION_MIN + ' letters).';
+    var t = isBlank(text) ? '' : String(text).trim().replace(/\s+/g, ' ');
+    var ask = 'Write a clear reason for changing the due date (at least ' + JUSTIFICATION_MIN + ' letters, in real words).';
+    if (t.length < JUSTIFICATION_MIN) return ask;
+    var compact = t.replace(/[\s.,;:!?\-_*#'"()\/\\]+/g, '');
+    if (/^(.)\1*$/.test(compact) || /^(..)\1+$/.test(compact) || /^(...)\1+$/.test(compact)) return ask;
+    var words = t.match(/[A-Za-z\u0600-\u06FF]{2,}/g) || [];
+    if (words.length < 2) return ask;
+    var distinct = {}; for (var i = 0; i < compact.length; i++) distinct[compact.charAt(i).toLowerCase()] = true;
+    if (Object.keys(distinct).length < 4) return ask;
     return '';
   }
 
   /* ---------- Action Tracker status (SOURCE: Status initial value + Reset_If) ---------- */
-  function isOpenAction(a) { return !inList(a.Status, ['Completed', 'Closed']); }
+  // R018 (Omar, 13 Dec 2026): an action given by someone else waits for that person's check
+  // after "Mark as complete"; while it waits it is no longer open (it cannot be late).
+  var WAITING_VERIFICATION = 'Waiting for Verification';
+  function isOpenAction(a) { return !inList(a.Status, ['Completed', 'Closed', WAITING_VERIFICATION]); }
+  function isWaitingVerification(a) { return same(a && a.Status, WAITING_VERIFICATION); }
+  /* Who checks this action when it is marked complete: the person who added it, when that is
+   * someone else than the owner and an active user. Your own actions (and old actions with no
+   * "Created By") close at once. users = the Users records (optional: no check when missing). */
+  function verifierFor(a, users) {
+    var by = a ? norm(a['Created By']) : '';
+    if (!by || same(by, a.Owner)) return '';
+    if (!users) return by;
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      if ((same(u.Name, by) || same(u.Email, by)) && !same(u.Active, false) && !same(u.Active, 'FALSE') && !same(u.Active, 'Inactive')) return norm(u.Name) || by;
+    }
+    return '';
+  }
   function statusForNewAction(due, today) { return (!isBlank(due) && norm(due) < today) ? 'Late' : 'In Progress'; }
   function statusAfterEdit(action, today) {
     var due = norm(action['Due Date']);
@@ -612,6 +660,8 @@ var BGS = (function () {
     }
     return action.Status;
   }
+  /* "Not verified": back to the owner, open again with its own due date (late if it has passed). */
+  function statusAfterReturn(action, today) { return statusForNewAction(norm(action['Due Date']).slice(0, 10), today); }
 
   /* ---------- Items: selling price (SOURCE: Selling_Price initial + Reset_If) ---------- */
   function photoOptional(item) { return /^logistic/i.test(norm(item && item.Item_Type)); }
@@ -766,6 +816,7 @@ var BGS = (function () {
     fieldRule: fieldRule, canAdd: canAdd, canDelete: canDelete,
     customersForCompany: customersForCompany, nextMove: nextMove, moveAccessNote: moveAccessNote, ACCESS: ACCESS, can: can, accessFromRow: accessFromRow, previousStage: previousStage, moveTo: moveTo, canReject: canReject, dueDateChanged: dueDateChanged, justificationError: justificationError, JUSTIFICATION_MIN: JUSTIFICATION_MIN, RESTORE_STAGES: RESTORE_STAGES, canRestore: canRestore, rejectedFrom: rejectedFrom,
     isOpenAction: isOpenAction, statusForNewAction: statusForNewAction, statusAfterEdit: statusAfterEdit,
+    WAITING_VERIFICATION: WAITING_VERIFICATION, isWaitingVerification: isWaitingVerification, verifierFor: verifierFor, statusAfterReturn: statusAfterReturn,
     sellingPriceRule: sellingPriceRule, photoOptional: photoOptional, bdProjectName: bdProjectName,
     QUOTE_UNITS: QUOTE_UNITS, quoteUnit: quoteUnit, itemQuoteUnit: itemQuoteUnit, suggestQuoteUnit: suggestQuoteUnit, nextQuotationNo: nextQuotationNo,
     quoteLines: quoteLines, quoteTotals: quoteTotals, quoteProblems: quoteProblems, quoteTerms: quoteTerms, companyPaymentTerms: companyPaymentTerms, quoteDate: quoteDate, validEmail: validEmail

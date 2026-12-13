@@ -110,13 +110,14 @@ function describe(ch) {
     case 'reject': return 'Reject project ' + ch.key;
     case 'restore': return 'Bring back project ' + ch.key + ' to ' + ch.to;
     case 'complete': return 'Complete action ' + ch.key;
+    case 'verify': return (ch.result === 'Verified' ? 'Verify' : 'Send back') + ' action ' + ch.key;
     case 'upload': return 'Upload ' + (ch.fileName || 'file') + ' to ' + singular(label) + ' ' + ch.key;
     case 'removeFile': return 'Remove ' + String(ch.path || 'file').split('/').pop() + ' from ' + singular(label) + ' ' + ch.key;
     default: return ch.op;
   }
 }
 function singular(t) {
-  return ({ 'Projects': 'project', 'Items': 'item', 'Action Tracker': 'action', 'Customer_Satisfaction': 'satisfaction record', 'Quality_Checks': 'quality check', 'Stage_History': 'history entry', 'Project_Notes': 'note', 'Lists': 'company', 'Customers': 'customer', 'Locations': 'location', 'Item Type': 'item category', 'Users': 'user' })[t] || 'record';
+  return ({ 'Projects': 'project', 'Items': 'item', 'Action Tracker': 'action', 'Customer_Satisfaction': 'satisfaction record', 'Quality_Checks': 'quality check', 'Stage_History': 'history entry', 'Project_Notes': 'note', 'Action_Verifications': 'verification', 'Lists': 'company', 'Customers': 'customer', 'Locations': 'location', 'Item Type': 'item category', 'Users': 'user' })[t] || 'record';
 }
 
 /** Rebuild the view: server snapshot + every unconfirmed change on top. */
@@ -202,7 +203,10 @@ function applyLocal(t, ch) {
     r.Stage = ch.to; mark(r);
     t.Stage_History.push(mark({ History_ID: 'tmp-h-' + ch.id.slice(0, 8), Project_ID: r['P#'], From_Stage: B.S.S7, To_Stage: ch.to, Changed_By: u.name, Changed_At: now, Comment: '' }));
   } else if (ch.op === 'complete') {
-    const r = findIn(t, 'Action Tracker', ch.key); if (r) { r.Status = 'Completed'; mark(r); }
+    // R018: an action someone else added waits for that person's check
+    const r = findIn(t, 'Action Tracker', ch.key); if (r) { r.Status = B.verifierFor(r, t.Users) ? B.WAITING_VERIFICATION : 'Completed'; mark(r); }
+  } else if (ch.op === 'verify') {
+    const r = findIn(t, 'Action Tracker', ch.key); if (r) { r.Status = ch.result === 'Verified' ? 'Completed' : B.statusAfterReturn(r, today); mark(r); }
   } else if (ch.op === 'upload') {
     // files are added, never replaced: the new one shows as waiting at the end of the list
     // (latestOnly columns, Omar 6 Dec 2026: the new file takes the old one's place)
@@ -282,7 +286,7 @@ async function pushAll() {
     }
     const payload = batch.map(c => {
       const o = { id: c.id, op: c.op, table: c.table };
-      ['key', 'fields', 'orig', 'to', 'from', 'reason', 'justification', 'tempKey', 'column', 'fileName', 'mimeType', 'data', 'path'].forEach(k => { if (c[k] !== undefined) o[k] = c[k]; });
+      ['key', 'fields', 'orig', 'to', 'from', 'reason', 'result', 'justification', 'tempKey', 'column', 'fileName', 'mimeType', 'data', 'path'].forEach(k => { if (c[k] !== undefined) o[k] = c[k]; });
       return o;
     });
     const res = await call('push', { changes: payload }, model.token);

@@ -51,7 +51,7 @@ function rail(stage, small) {
 }
 function statusBadge(status) {
   const s = String(status || '');
-  const cls = /late/i.test(s) ? 'late' : /complet|closed/i.test(s) ? 'completed' : /progress/i.test(s) ? 'progress' : /pending/i.test(s) ? 'pending' : '';
+  const cls = /late/i.test(s) ? 'late' : /waiting/i.test(s) ? 'pending' : /complet|closed/i.test(s) ? 'completed' : /progress/i.test(s) ? 'progress' : /pending/i.test(s) ? 'pending' : '';
   return h('span', { class: 'badge ' + cls }, s || '—');
 }
 function emptyState(title, text, action) {
@@ -448,18 +448,45 @@ export function itemScreen(key) {
 
 const ACTION_SEARCH = ['Action', 'BD Project Name', 'Owner', 'Location', 'Status', 'Criticality'];
 
-function actionRow(a, showOwner, inProject) {
+/* R018 (Omar, 13 Dec 2026): an action someone else added goes to that person to verify. */
+const verifierOf = a => B.verifierFor(a, model.view.Users);
+async function completeAction(a) {
+  const v = verifierOf(a);
+  await enqueue({ op: 'complete', table: 'Action Tracker', key: a['Action #'] }, 'Complete: ' + a.Action);
+  toast(v ? 'Sent to ' + v + ' to verify.' : 'Marked as complete.');
+}
+const iVerify = a => B.isWaitingVerification(a) && !!model.user && B.same(verifierOf(a), model.user.name);
+async function verify(a, ok) {
+  let reason = '';
+  if (!ok) {
+    reason = await promptDialog({ title: 'Not verified', message: 'The action goes back to ' + (a.Owner || 'its owner') + ' with its due date' + (/^\d{4}-\d{2}-\d{2}/.test(String(a['Due Date'])) && String(a['Due Date']).slice(0, 10) < (model.today || '') ? ' (already passed, so it shows as late)' : '') + '. You can add a reason.', label: 'Reason (optional)', confirmText: 'Send back', required: false, danger: true });
+    if (reason === null || reason === undefined || reason === false) return;
+  }
+  await enqueue({ op: 'verify', table: 'Action Tracker', key: a['Action #'], result: ok ? 'Verified' : 'Not verified', reason: ok ? undefined : String(reason || '') }, (ok ? 'Verify: ' : 'Send back: ') + a.Action);
+  toast(ok ? 'Verified and closed.' : 'Sent back to ' + (a.Owner || 'the owner') + '.');
+}
+function verifyBar(a) {
+  return h('div', { class: 'verify-bar', onclick: e => e.stopPropagation() },
+    h('button', { class: 'btn small primary', onclick: () => verify(a, true) }, iconEl('check'), 'Verify'),
+    h('button', { class: 'btn small', onclick: () => verify(a, false) }, 'Not verified'));
+}
+
+function actionRow(a, showOwner, inProject, toVerify) {
   const open = B.isOpenAction(a);
+  const waiting = B.isWaitingVerification(a);
   const dueLate = /late/i.test(a.Status);
   return h('div', { class: 'row', onclick: () => { location.hash = '#/a/' + encodeURIComponent(a['Action #']); } },
     open ? h('button', { class: 'icon-btn', title: 'Mark as complete', 'aria-label': 'Mark "' + a.Action + '" as complete', style: 'border:2px solid var(--line);width:36px;height:36px',
-      onclick: async (e) => { e.stopPropagation(); await enqueue({ op: 'complete', table: 'Action Tracker', key: a['Action #'] }, 'Complete: ' + a.Action); toast('Marked as complete.'); } }) :
+      onclick: async (e) => { e.stopPropagation(); await completeAction(a); } }) :
+      waiting ? h('span', { class: 'icon-btn', style: 'color:var(--amber)', html: icon.check, 'aria-label': 'Waiting for verification' }) :
       h('span', { class: 'icon-btn', style: 'color:var(--green)', html: icon.check, 'aria-label': 'Completed' }),
     h('div', { class: 'main' },
       h('div', { class: 'title' }, a.Action || 'Action'),
       h('div', { class: 'sub' }, [inProject ? null : a['BD Project Name'], showOwner ? a.Owner : null, a.Location].filter(x => !B.isBlank(x)).join(', ')),
       // Omar, 20 Oct 2026: who added the action
-      !B.isBlank(a['Created By']) ? h('div', { class: 'sub by' }, 'Added by ' + a['Created By']) : null),
+      !B.isBlank(a['Created By']) ? h('div', { class: 'sub by' }, 'Added by ' + a['Created By']) : null,
+      waiting && !toVerify ? h('div', { class: 'sub by' }, 'Waiting for ' + (verifierOf(a) || 'the person who added it') + ' to verify') : null,
+      toVerify ? verifyBar(a) : null),
     h('div', { class: 'meta' }, h('div', { style: dueLate ? 'color:var(--red);font-weight:600' : '' }, fmtDate(a['Due Date'])), statusBadge(a.Status)));
 }
 
@@ -479,9 +506,17 @@ export function actionsScreen() {
     // SOURCE: slices "My Actions" and "All Actions" (open = not Completed and not Closed)
     let rows = model.view['Action Tracker'].filter(a => B.isOpenAction(a) && matches(a, ACTION_SEARCH, st.q));
     if (st.tab === 'mine') {
+      // R018: actions I added for others that they marked complete, waiting for my check
+      const toVerify = model.view['Action Tracker'].filter(a => iVerify(a) && matches(a, ACTION_SEARCH, st.q))
+        .sort((a, b) => String(a['Due Date']).localeCompare(String(b['Due Date'])));
+      if (toVerify.length) body.append(h('section', { class: 'group verify-group' }, h('div', { class: 'group-head' }, 'Action verification', h('span', { class: 'count' }, String(toVerify.length))),
+        h('div', { class: 'list' }, toVerify.map(a => actionRow(a, true, false, true)))));
       body.append(hoursByLocation(st, me, draw));
       rows = rows.filter(a => B.same(a.Owner, me)).sort((a, b) => String(a['Due Date']).localeCompare(String(b['Due Date'])));
       body.append(rows.length ? h('div', { class: 'list', style: 'margin-top:12px' }, rows.map(a => actionRow(a, false))) : emptyState('Nothing on your list', st.q ? 'No open actions match the search.' : 'Open actions assigned to you appear here.'));
+      const sent = model.view['Action Tracker'].filter(a => B.isWaitingVerification(a) && B.same(a.Owner, me) && matches(a, ACTION_SEARCH, st.q));
+      if (sent.length) body.append(h('section', { class: 'group' }, h('div', { class: 'group-head' }, 'Waiting for verification', h('span', { class: 'count' }, String(sent.length))),
+        h('div', { class: 'list' }, sent.map(a => actionRow(a, false)))));
     } else {
       const owners = [...new Set(rows.map(a => a.Owner || ''))].sort((a, b) => a.localeCompare(b));
       if (!rows.length) body.append(emptyState('No open actions', st.q ? 'No actions match the search.' : ''));
@@ -584,7 +619,9 @@ export function actionScreen(key) {
     if (!a) { node.append(emptyState('Action not found', 'It may have been deleted.')); return; }
     node.append(h('div', { class: 'hero' }, h('h2', { style: 'margin-top:0' }, a.Action || 'Action'), h('div', { class: 'who' }, statusBadge(a.Status))));
     const bar = h('div', { class: 'actions-bar' });
-    if (B.isOpenAction(a)) bar.append(h('button', { class: 'btn primary', onclick: async () => { await enqueue({ op: 'complete', table: 'Action Tracker', key: a['Action #'] }, 'Complete: ' + a.Action); toast('Marked as complete.'); } }, iconEl('check'), 'Mark as complete'));
+    if (B.isOpenAction(a)) bar.append(h('button', { class: 'btn primary', onclick: () => completeAction(a) }, iconEl('check'), 'Mark as complete'));
+    if (iVerify(a)) bar.append(h('button', { class: 'btn primary', onclick: () => verify(a, true) }, iconEl('check'), 'Verify'), h('button', { class: 'btn', onclick: () => verify(a, false) }, 'Not verified'));
+    else if (B.isWaitingVerification(a)) node.append(h('div', { class: 'banner warn' }, 'Marked complete. Waiting for ' + (verifierOf(a) || 'the person who added it') + ' to verify.'));
     bar.append(h('a', { class: 'btn', href: '#/edit/Action%20Tracker/' + encodeURIComponent(a['Action #']) }, iconEl('edit'), 'Edit'));
     if (!B.isBlank(a['Project #']) && Number(a['Project #']) !== 0 && findRecord('Projects', a['Project #'])) bar.append(h('a', { class: 'btn', href: '#/p/' + encodeURIComponent(a['Project #']) }, 'Open project'));
     bar.append(deleteButton('Action Tracker', a['Action #'], '#/actions'));
@@ -599,6 +636,16 @@ export function actionScreen(key) {
           h('div', { class: 'title' }, fmtDate(c.Old_Due_Date) + ' → ' + fmtDate(c.New_Due_Date)),
           h('div', { class: 'note-text' }, c.Justification || ''),
           h('div', { class: 'sub' }, [c.Changed_By, String(c.Changed_At || '').slice(0, 16)].filter(Boolean).join(', '))))))));
+    // R018: completions and the assigner's checks, newest first
+    const checks = (model.view.Action_Verifications || []).filter(c => B.same(c['Action #'], a['Action #']))
+      .sort((x, y) => String(y.Completed_At).localeCompare(String(x.Completed_At)));
+    if (checks.length) node.append(h('div', { class: 'section' },
+      h('div', { class: 'section-head' }, 'Completion and verification', h('span', { class: 'count' }, String(checks.length))),
+      h('div', { class: 'list' }, checks.map(c => h('div', { class: 'row note-row' },
+        h('div', { class: 'main' },
+          h('div', { class: 'title' }, c.Result === 'Waiting' ? 'Waiting for ' + (c.Verifier || 'verification') : c.Result || ''),
+          c.Reason ? h('div', { class: 'note-text' }, c.Reason) : null,
+          h('div', { class: 'sub' }, ['Marked complete ' + String(c.Completed_At || '').slice(0, 16), c.Decided_By ? 'checked by ' + c.Decided_By + ' ' + String(c.Decided_At || '').slice(0, 16) : null].filter(Boolean).join(' · '))))))));
   }
   draw();
   return { title: 'Action', back: '#/actions', node, live: true, redraw: draw };
@@ -957,10 +1004,17 @@ export function kpisScreen(monthParam) {
   function card(p, d) {
     const sec = h('div', { class: 'section' }, sectionHead(p.name + (p.name === d.viewer ? ' (you)' : '')));
     const tiles = [];
+    const a = p.actions;
     if (p.bonusPerson) {
       const label = p.paid ? 'Bonus this month' : 'Bonus (practice – not paid)';
-      const startNote = p.paid ? 'Counted value × 1% × quality factor' : (month < p.bonusStarts ? 'Bonus starts ' + monthLabel(p.bonusStarts) : 'Counted value × 1% × quality factor');
+      // R018 (Omar, 13 Dec 2026): 80% of the sales bonus + action tracking (fixed amount × clean days)
+      const split = p.salesBonus !== undefined && p.salesShare && p.salesShare < 1
+        ? 'Sales ' + fmtNumber(Math.round(p.salesBonus * p.salesShare)) + ' + actions ' + (p.actionBonus === null || p.actionBonus === undefined ? '–' : fmtNumber(p.actionBonus))
+        : 'Counted value × 1% × quality factor';
+      const startNote = p.paid || month >= p.bonusStarts ? split : 'Bonus starts ' + monthLabel(p.bonusStarts) + ' · ' + split;
       tiles.push(tile(label, fmtNumber(p.bonus) + ' EGP', startNote, 'pos'));
+      if (p.salesBonus !== undefined && p.salesShare < 1) tiles.push(tile('Sales bonus (' + Math.round(p.salesShare * 100) + '%)', fmtNumber(Math.round(p.salesBonus * p.salesShare)) + ' EGP', 'counted value × 1% × quality factor × ' + Math.round(p.salesShare * 100) + '%'));
+      if (a && p.actionFixed) tiles.push(tile('Action tracking bonus', (p.actionBonus === null ? '–' : fmtNumber(p.actionBonus)) + ' EGP', 'up to ' + fmtNumber(p.actionFixed) + ' · not linked to sales'));
       tiles.push(tile('Converted value', fmtNumber(Math.round(p.converted)) + ' EGP', 'target ' + fmtNumber(p.target) + ' EGP a month'));
     } else {
       tiles.push(tile('Converted value', fmtNumber(Math.round(p.converted)) + ' EGP', 'no KPI bonus for this role'));
@@ -971,7 +1025,16 @@ export function kpisScreen(monthParam) {
     tiles.push(tile('Pricing accuracy', pct(p.accuracy), (p.accuracyN ? p.accuracyN + ' done projects · ' : 'no done projects with costs · ') + scoreNote(p.accuracyScore) + ' · target 90%'));
     tiles.push(tile('Customer rating', p.satisfaction === null ? '–' : (Math.round(p.satisfaction * 10) / 10) + ' / 5', (p.ratings ? p.ratings + ' ratings · ' : 'no ratings · ') + scoreNote(p.satisfactionScore) + ' · target 4.5'));
     tiles.push(tile('On time', pct(p.onTime), p.onTimeN ? p.onTimeN + ' projects with a committed date' : 'no committed dates yet'));
+    if (a) tiles.push(tile('Clean days', a.days ? a.clean + ' / ' + a.days : '–', (a.days ? pct(a.score) + ' of working days' : 'no working day finished yet') + (d.actionsApprox ? ' · approximate' : ''), a.days && a.clean < a.days ? 'neg' : ''));
+    if (a && month === thisMonth()) tiles.push(tile('Due today or late', String(a.dueNow), a.dueNow ? 'close or postpone with a reason before the day ends' : 'today is clean so far', a.dueNow ? 'neg' : ''));
     sec.append(h('div', { class: 'totals' }, tiles));
+    if (a && a.unclean && a.unclean.length) {
+      const det = h('details', { class: 'unclean' }, h('summary', null, a.unclean.length + ' day' + (a.unclean.length === 1 ? '' : 's') + ' not clean – show'),
+        h('div', { class: 'list' }, a.unclean.map(u => h('div', { class: 'row' }, h('div', { class: 'main' },
+          h('div', { class: 'title' }, fmtDate(u.date)),
+          u.actions.map(x => h('a', { class: 'sub', href: '#/a/' + encodeURIComponent(x.n), style: 'display:block' }, (x.action || 'Action ' + x.n) + ' · due ' + fmtDate(x.due))))))));
+      sec.append(h('div', { style: 'padding:8px 16px 0' }, det));
+    }
     if (p.bonusPerson && p.target) sec.append(h('div', { style: 'padding:8px 16px 0' }, bar(p.converted, p.target), h('div', { class: 'note', style: 'padding:4px 0 0' }, Math.round(p.converted / p.target * 100) + '% of the monthly target')));
     if (p.projects.length) {
       sec.append(h('div', { class: 'list' }, p.projects.map(x => h('a', { class: 'row', href: '#/p/' + encodeURIComponent(x.p) },
@@ -992,6 +1055,7 @@ export function kpisScreen(monthParam) {
     d.people.forEach(p => body.append(card(p, d)));
     body.append(h('p', { class: 'note' }, 'Converted value = price of your projects that first reached Waiting for Payment this month. Counted value applies the margin rule (≥ 20% → 100%, 10–20% → 50%, under 10% → 25%, Henkel → 100%; loss or rating 2/5 or less → 0). '
       + 'Pricing accuracy = projects done this month whose actual cost (Costs & Suppliers) is ' + (d.accuracyRule === 'overrun' ? 'not more than 5% above' : 'within ±5% of') + ' the quoted cost. '
+      + (d.actionsOn ? 'Clean day = a working day (Sun–Thu) that ends with none of your actions open past its due date; postponing with a clear reason is always fine. An action someone else gave you counts as finished when you mark it complete; if they send it back, it is open again. ' + (d.actionsApprox ? 'Months before January 2027 are approximate: finished actions had no completion date then. ' : '') : '')
       + (d.actualNote ? d.actualNote + ' ' : '') + 'Worked out at ' + d.updatedAt + '. ' + (d.seesAll ? 'You see everyone.' : 'You see your own KPIs' + (d.people.length > 1 ? ' and your team.' : '.'))));
   }
   function fail(e) {
