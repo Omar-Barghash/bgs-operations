@@ -1007,7 +1007,7 @@ export function kpisScreen(monthParam) {
     const a = p.actions;
     if (p.bonusPerson) {
       const label = p.paid ? 'Bonus this month' : 'Bonus (practice – not paid)';
-      // R018 (Omar, 13 Dec 2026): 80% of the sales bonus + action tracking (fixed amount × clean days)
+      // R018 (Omar, 13 Dec 2026): 80% of the sales bonus + action tracking (fixed amount × on-track days)
       const split = p.salesBonus !== undefined && p.salesShare && p.salesShare < 1
         ? 'Sales ' + fmtNumber(Math.round(p.salesBonus * p.salesShare)) + ' + actions ' + (p.actionBonus === null || p.actionBonus === undefined ? '–' : fmtNumber(p.actionBonus))
         : 'Counted value × 1% × quality factor';
@@ -1025,16 +1025,16 @@ export function kpisScreen(monthParam) {
     tiles.push(tile('Pricing accuracy', pct(p.accuracy), (p.accuracyN ? p.accuracyN + ' done projects · ' : 'no done projects with costs · ') + scoreNote(p.accuracyScore) + ' · target 90%'));
     tiles.push(tile('Customer rating', p.satisfaction === null ? '–' : (Math.round(p.satisfaction * 10) / 10) + ' / 5', (p.ratings ? p.ratings + ' ratings · ' : 'no ratings · ') + scoreNote(p.satisfactionScore) + ' · target 4.5'));
     tiles.push(tile('On time', pct(p.onTime), p.onTimeN ? p.onTimeN + ' projects with a committed date' : 'no committed dates yet'));
-    if (a) tiles.push(tile('Clean days', a.days ? a.clean + ' / ' + a.days : '–', (a.days ? pct(a.score) + ' of working days' : 'no working day finished yet') + (d.actionsApprox ? ' · approximate' : ''), a.days && a.clean < a.days ? 'neg' : ''));
-    // Omar, 13 Dec 2026: a day is not clean as soon as one action shows Late
+    if (a) tiles.push(tile('On-track days', a.days ? a.clean + ' / ' + a.days : '–', (a.days ? pct(a.score) + ' of working days' : 'no working day finished yet') + (d.actionsApprox ? ' · approximate' : ''), a.days && a.clean < a.days ? 'neg' : ''));
+    // Omar, 13 Dec 2026: a day is off track as soon as one action shows Late ("on track / off track", Omar 23:26)
     if (a && month === thisMonth()) {
       const lateNow = a.lateNow || 0, dueToday = a.dueToday || 0;
-      tiles.push(tile('Late now', String(lateNow), lateNow ? 'today is already not clean – close or postpone them' : 'nothing late', lateNow ? 'neg' : ''));
-      tiles.push(tile('Due today', String(dueToday), dueToday ? 'close or postpone with a reason today, or tomorrow is not clean' : 'nothing due today'));
+      tiles.push(tile('Late now', String(lateNow), lateNow ? 'today is already off track – close or postpone them' : 'nothing late', lateNow ? 'neg' : ''));
+      tiles.push(tile('Due today', String(dueToday), dueToday ? 'close or postpone with a reason today, or tomorrow is off track' : 'nothing due today'));
     }
     sec.append(h('div', { class: 'totals' }, tiles));
     if (a && a.unclean && a.unclean.length) {
-      const det = h('details', { class: 'unclean' }, h('summary', null, a.unclean.length + ' day' + (a.unclean.length === 1 ? '' : 's') + ' not clean – show'),
+      const det = h('details', { class: 'unclean' }, h('summary', null, a.unclean.length + ' day' + (a.unclean.length === 1 ? '' : 's') + ' off track – show'),
         h('div', { class: 'list' }, a.unclean.map(u => h('div', { class: 'row' }, h('div', { class: 'main' },
           h('div', { class: 'title' }, fmtDate(u.date)),
           u.actions.map(x => h('a', { class: 'sub', href: '#/a/' + encodeURIComponent(x.n), style: 'display:block' }, (x.action || 'Action ' + x.n) + ' · due ' + fmtDate(x.due))))))));
@@ -1060,7 +1060,7 @@ export function kpisScreen(monthParam) {
     d.people.forEach(p => body.append(card(p, d)));
     body.append(h('p', { class: 'note' }, 'Converted value = price of your projects that first reached Waiting for Payment this month. Counted value applies the margin rule (≥ 20% → 100%, 10–20% → 50%, under 10% → 25%, Henkel → 100%; loss or rating 2/5 or less → 0). '
       + 'Pricing accuracy = projects done this month whose actual cost (Costs & Suppliers) is ' + (d.accuracyRule === 'overrun' ? 'not more than 5% above' : 'within ±5% of') + ' the quoted cost. '
-      + (d.actionsOn ? 'Clean day = a working day (Sun–Thu) on which none of your actions shows Late, not even once: an action due today must be closed or postponed (with a clear reason) today, otherwise tomorrow and every next working day are not clean while it stays late. Deleting a late action does not clean those days. An action someone else gave you counts as finished when you mark it complete; if they send it back after its due date, it is late again. ' + (d.actionsApprox ? 'Months before January 2027 are approximate: finished actions had no completion date then. ' : '') : '')
+      + (d.actionsOn ? 'On-track day = a working day (Sun–Thu) on which none of your actions shows Late, not even once: an action due today must be closed or postponed (with a clear reason) today, otherwise tomorrow and every next working day are off track while it stays late. Deleting a late action does not put those days back on track. Official holidays do not count. An action someone else gave you counts as finished when you mark it complete; if they send it back after its due date, it is late again. ' + (d.actionsApprox ? 'Months before January 2027 are approximate: finished actions had no completion date then. ' : '') : '')
       + (d.actualNote ? d.actualNote + ' ' : '') + 'Worked out at ' + d.updatedAt + '. ' + (d.seesAll ? 'You see everyone.' : 'You see your own KPIs' + (d.people.length > 1 ? ' and your team.' : '.'))));
   }
   function fail(e) {
