@@ -1026,7 +1026,12 @@ export function kpisScreen(monthParam) {
     tiles.push(tile('Customer rating', p.satisfaction === null ? '–' : (Math.round(p.satisfaction * 10) / 10) + ' / 5', (p.ratings ? p.ratings + ' ratings · ' : 'no ratings · ') + scoreNote(p.satisfactionScore) + ' · target 4.5'));
     tiles.push(tile('On time', pct(p.onTime), p.onTimeN ? p.onTimeN + ' projects with a committed date' : 'no committed dates yet'));
     if (a) tiles.push(tile('Clean days', a.days ? a.clean + ' / ' + a.days : '–', (a.days ? pct(a.score) + ' of working days' : 'no working day finished yet') + (d.actionsApprox ? ' · approximate' : ''), a.days && a.clean < a.days ? 'neg' : ''));
-    if (a && month === thisMonth()) tiles.push(tile('Due today or late', String(a.dueNow), a.dueNow ? 'close or postpone with a reason before the day ends' : 'today is clean so far', a.dueNow ? 'neg' : ''));
+    // Omar, 13 Dec 2026: a day is not clean as soon as one action shows Late
+    if (a && month === thisMonth()) {
+      const lateNow = a.lateNow || 0, dueToday = a.dueToday || 0;
+      tiles.push(tile('Late now', String(lateNow), lateNow ? 'today is already not clean – close or postpone them' : 'nothing late', lateNow ? 'neg' : ''));
+      tiles.push(tile('Due today', String(dueToday), dueToday ? 'close or postpone with a reason today, or tomorrow is not clean' : 'nothing due today'));
+    }
     sec.append(h('div', { class: 'totals' }, tiles));
     if (a && a.unclean && a.unclean.length) {
       const det = h('details', { class: 'unclean' }, h('summary', null, a.unclean.length + ' day' + (a.unclean.length === 1 ? '' : 's') + ' not clean – show'),
@@ -1055,7 +1060,7 @@ export function kpisScreen(monthParam) {
     d.people.forEach(p => body.append(card(p, d)));
     body.append(h('p', { class: 'note' }, 'Converted value = price of your projects that first reached Waiting for Payment this month. Counted value applies the margin rule (≥ 20% → 100%, 10–20% → 50%, under 10% → 25%, Henkel → 100%; loss or rating 2/5 or less → 0). '
       + 'Pricing accuracy = projects done this month whose actual cost (Costs & Suppliers) is ' + (d.accuracyRule === 'overrun' ? 'not more than 5% above' : 'within ±5% of') + ' the quoted cost. '
-      + (d.actionsOn ? 'Clean day = a working day (Sun–Thu) that ends with none of your actions open past its due date; postponing with a clear reason is always fine. An action someone else gave you counts as finished when you mark it complete; if they send it back, it is open again. ' + (d.actionsApprox ? 'Months before January 2027 are approximate: finished actions had no completion date then. ' : '') : '')
+      + (d.actionsOn ? 'Clean day = a working day (Sun–Thu) on which none of your actions shows Late, not even once: an action due today must be closed or postponed (with a clear reason) today, otherwise tomorrow and every next working day are not clean while it stays late. Deleting a late action does not clean those days. An action someone else gave you counts as finished when you mark it complete; if they send it back after its due date, it is late again. ' + (d.actionsApprox ? 'Months before January 2027 are approximate: finished actions had no completion date then. ' : '') : '')
       + (d.actualNote ? d.actualNote + ' ' : '') + 'Worked out at ' + d.updatedAt + '. ' + (d.seesAll ? 'You see everyone.' : 'You see your own KPIs' + (d.people.length > 1 ? ' and your team.' : '.'))));
   }
   function fail(e) {

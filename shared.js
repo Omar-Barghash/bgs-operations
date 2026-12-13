@@ -158,6 +158,25 @@ var BGS = (function () {
         { name: 'Decided_At', type: 'datetime', label: 'Checked at', auto: true }
       ]
     },
+    // Omar, 13 Dec 2026: a deleted action is kept here, so deleting a late action never makes
+    // the days it was late clean again. Written only by the server; created on first use.
+    'Deleted_Actions': {
+      sheet: 'Deleted_Actions', key: 'Deletion_ID', keyType: 'text', label: 'Deletion_ID',
+      optionalSheet: true,
+      columns: [
+        { name: 'Deletion_ID', type: 'text', label: 'Deletion ID', auto: true },
+        { name: 'Action #', type: 'text', label: 'Action #', auto: true },
+        { name: 'Project #', type: 'text', label: 'Project #', auto: true },
+        { name: 'Action', type: 'text', auto: true },
+        { name: 'Owner', type: 'text', auto: true },
+        { name: 'Created at', type: 'date', auto: true },
+        { name: 'Due Date', type: 'date', auto: true },
+        { name: 'Status', type: 'text', auto: true },
+        { name: 'Created By', type: 'text', auto: true },
+        { name: 'Deleted_By', type: 'text', label: 'Deleted by', auto: true },
+        { name: 'Deleted_At', type: 'datetime', label: 'Deleted at', auto: true }
+      ]
+    },
     // Omar, 6 Nov 2026: notes written inside a project, shown at the bottom of it
     'Project_Notes': {
       sheet: 'Project_Notes', key: 'Note_ID', keyType: 'text', label: 'Note_ID', parent: { table: 'Projects', column: 'Project_ID' },
@@ -468,12 +487,14 @@ var BGS = (function () {
     if (table === 'Due_Date_Changes') return false; // written only by the server, when a due date changes
     if (table === 'Owner_Changes') return false; // written only by the server, when the owner changes (R013)
     if (table === 'Action_Verifications') return false; // written only by the server (R018)
+    if (table === 'Deleted_Actions') return false; // written only by the server (Omar, 13 Dec 2026)
     return true; // SOURCE: every table has an unrestricted "Add" action
   }
   function canDelete(table, user, row) {
     if (table === 'Due_Date_Changes') return false; // the log is kept (Omar, 29 Nov 2026)
     if (table === 'Owner_Changes') return false; // the log is kept (R013)
     if (table === 'Action_Verifications') return false; // the log is kept (R018)
+    if (table === 'Deleted_Actions') return false; // the log is kept (Omar, 13 Dec 2026)
     if (table === 'Projects') return false; // SOURCE: ADDS_AND_UPDATES only
     // Omar, 6 Nov 2026: a note can be removed by the person who wrote it (or a user manager)
     if (table === 'Project_Notes') return !row || same(row.Created_By, user && user.name) || PERM.manageUsers(user);
