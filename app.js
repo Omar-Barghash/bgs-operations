@@ -18,6 +18,7 @@ let needsLogin = false;
  * #/cs                Customer Satisfaction form (CS roles)
  * #/taxes?m=yyyy-MM[&v=year]   Taxes dashboard, month or year view (ticked users only; last figures kept on the phone)
  * #/kpis?m=yyyy-MM             KPIs: own card, a manager's team, everyone for Manage Users (last figures kept on the phone)
+ * #/engagement?d=7|30|90       Engagement dashboard (Manage Users only; Omar, 17 Dec 2026)
  * #/p/<P#>            project        #/i/<Item #>   item
  * #/a/<Action #>      action         #/r/<table>/<key>  any other record
  * #/actions/at/<location>?who=<name>   open actions of one person at one location
@@ -41,6 +42,7 @@ function screenFor({ parts, params }) {
     case 'cs': return S.satisfactionScreen();
     case 'taxes': return perms.seeTaxes ? S.taxesScreen(params.get('m'), params.get('v')) : S.projectsScreen('active');
     case 'kpis': return S.kpisScreen(params.get('m'));
+    case 'engagement': return S.engagementScreen(params.get('d'));
     case 'p': return S.projectScreen(b);
     case 'i': return S.itemScreen(b);
     case 'a': return S.actionScreen(b);
@@ -75,7 +77,7 @@ function drawTabs() {
     perms.seeTaxes ? ['#/taxes', 'Taxes', icon.receipt, 'taxes'] : null,
     ['#/kpis', 'KPIs', icon.gauge, 'kpis'] // Omar, 1 Dec 2026: everyone sees their own KPIs
   ].filter(Boolean);
-  const here = parseRoute().parts[0] || 'active';
+  const here = ({ engagement: 'kpis' })[parseRoute().parts[0]] || parseRoute().parts[0] || 'active';
   tabbar.innerHTML = '';
   tabs.forEach(([href, label, ic, id]) => tabbar.append(h('a', { href, 'aria-current': here === id ? 'page' : null }, h('span', { html: ic, style: 'display:inline-flex' }), label)));
 }

@@ -791,6 +791,7 @@ export function moreScreen() {
     link('#/t/Locations', 'Locations'),
     link('#/t/Item%20Type', 'Item categories'),
     link('#/t/Users', 'Users', B.PERM.manageUsers(model.user) ? 'Who can sign in, and their department and role' : 'View only'))));
+  if (B.PERM.manageUsers(model.user)) node.append(h('div', { class: 'section' }, sectionHead('Admin'), h('div', { class: 'list' }, link('#/engagement', 'Team engagement', 'Who uses the app, on-track days, late actions'))));
   node.append(h('div', { class: 'section', style: 'padding:0 16px' }, h('button', { class: 'btn danger block', onclick: doSignOut }, 'Sign out'),
     h('p', { style: 'color:var(--ink-3);font-size:13px;text-align:center' }, 'BGS Operations ' + CONFIG.APP_VERSION)));
   return { title: 'More', node, live: true, redraw: () => {} };
@@ -994,7 +995,10 @@ export function kpisScreen(monthParam) {
   node.append(h('div', { class: 'month-nav' },
     h('a', { class: 'btn small', href: href(prev), 'aria-label': 'Previous month' }, '‹'),
     h('div', { class: 'month-label' }, monthLabel(month)),
-    month < thisMonth() ? h('a', { class: 'btn small', href: href(next), 'aria-label': 'Next month' }, '›') : h('span', { class: 'btn small', 'aria-hidden': 'true', style: 'visibility:hidden' }, '›')), body);
+    month < thisMonth() ? h('a', { class: 'btn small', href: href(next), 'aria-label': 'Next month' }, '›') : h('span', { class: 'btn small', 'aria-hidden': 'true', style: 'visibility:hidden' }, '›')));
+  // Omar, 17 Dec 2026: admins open the Engagement dashboard from here
+  if (B.PERM.manageUsers(model.user)) node.append(h('a', { class: 'row eng-link', href: '#/engagement' }, h('div', { class: 'main' }, h('div', { class: 'title' }, 'Team engagement'), h('div', { class: 'sub' }, 'Who uses the app, on-track days, late actions')), h('div', { class: 'meta' }, '›')));
+  node.append(body);
   const pct = v => v === null || v === undefined ? '–' : Math.round(v * 100) + '%';
   const tile = (label, value, note, cls) => h('div', { class: 'total' + (cls ? ' ' + cls : '') },
     h('div', { class: 'total-label' }, label), h('div', { class: 'total-value' }, value), note ? h('div', { class: 'total-note' }, note) : null);
@@ -1097,4 +1101,111 @@ export function kpisScreen(monthParam) {
   load();
   // the current month redraws after every sync (fresh figures come with it)
   return { title: 'KPIs', node, live: month === thisMonth(), redraw: month === thisMonth() };
+}
+
+/* ================= Engagement (Omar, 17 Dec 2026) =================
+ * Admins only (Manage Users): how each person uses the app — days they opened it or sent a
+ * change, on-track days, late actions, what they worked on, and alerts. Worked out by the
+ * server; the last figures per period are kept on the phone so the screen opens at once. */
+const ENG_FRESH_MS = 2 * 60 * 1000;
+export function engagementScreen(daysParam) {
+  const days = [7, 30, 90].includes(Number(daysParam)) ? Number(daysParam) : 30;
+  const node = h('div');
+  if (!B.PERM.manageUsers(model.user)) {
+    node.append(emptyState('Admins only', 'The Engagement dashboard is for users with "Manage Users".'));
+    return { title: 'Engagement', node, back: '#/kpis', live: false };
+  }
+  const href = n => '#/engagement?d=' + n;
+  node.append(h('div', { class: 'segmented', role: 'group', 'aria-label': 'Period' },
+    [7, 30, 90].map(n => h('button', { 'aria-pressed': String(n === days), onclick: () => { location.hash = href(n); } }, 'Last ' + n + ' days'))));
+  const body = h('div', null, h('p', { class: 'note' }, 'Working out engagement…'));
+  node.append(body);
+  const pct = v => v === null || v === undefined ? '–' : Math.round(v * 100) + '%';
+  const tile = (label, value, note, cls) => h('div', { class: 'total' + (cls ? ' ' + cls : '') },
+    h('div', { class: 'total-label' }, label), h('div', { class: 'total-value' }, value), note ? h('div', { class: 'total-note' }, note) : null);
+  const levelCls = l => l === 'Strong' ? 'pos' : l === 'At risk' ? 'neg' : 'mid';
+  const ago = n => n === null || n === undefined ? 'never' : n === 0 ? 'today' : n === 1 ? '1 working day ago' : n + ' working days ago';
+  const dayName = iso => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(iso + 'T00:00:00Z').getUTCDay()];
+
+  function ring(score, level) {
+    const v = score === null ? 0 : score, r = 26, c = 2 * Math.PI * r;
+    const col = level === 'Strong' ? 'var(--green)' : level === 'At risk' ? 'var(--red)' : 'var(--amber)';
+    return h('div', { class: 'eng-ring', html:
+      '<svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="' + r + '" fill="none" stroke="var(--wash)" stroke-width="7"/>'
+      + '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 32 32)"/></svg>'
+      + '<span>' + (score === null ? '–' : score) + '</span>' });
+  }
+  function strip(p) { // one square per working day
+    return h('div', { class: 'eng-strip', style: 'grid-template-columns:repeat(' + Math.max(1, Math.min(p.days.length, 23)) + ',1fr)', role: 'img', 'aria-label': p.activeDays + ' active and ' + p.onTrackDays + ' on-track days out of ' + p.workDays },
+      p.days.map(d => h('i', { class: (d.active ? 'on' : 'off') + (d.off ? ' late' : ''), title: dayName(d.date) + ' ' + fmtDate(d.date) + ': ' + (d.active ? (d.edits ? d.edits + ' change' + (d.edits === 1 ? '' : 's') : 'opened the app') : 'not in the app') + (d.off ? ' · ' + d.off + ' late action' + (d.off === 1 ? '' : 's') : '') })));
+  }
+  function weekly(p, max) {
+    return h('div', { class: 'eng-weeks', 'aria-hidden': 'true' }, p.weekly.map(w => h('div', { class: 'eng-week', title: 'Week of ' + fmtDate(w.week) + ': ' + w.edits + ' changes' },
+      h('span', { style: 'height:' + (max ? Math.max(w.edits ? 4 : 0, Math.round(w.edits / max * 100)) : 0) + '%' }))));
+  }
+  function card(p, max, d) {
+    const sec = h('div', { class: 'section eng-card' });
+    const trend = p.prevScore === null || p.score === null ? '' : p.score - p.prevScore;
+    sec.append(h('div', { class: 'eng-head' }, ring(p.score, p.level),
+      h('div', { class: 'eng-who' }, h('div', { class: 'title' }, p.name), h('div', { class: 'sub' }, [p.title, 'last active ' + ago(p.idleWorkdays)].filter(Boolean).join(' · ')),
+        h('span', { class: 'badge eng-' + levelCls(p.level) }, p.level || '–'),
+        trend !== '' ? h('span', { class: 'eng-trend ' + (trend > 0 ? 'up' : trend < 0 ? 'down' : '') }, (trend > 0 ? '▲ ' : trend < 0 ? '▼ ' : '= ') + Math.abs(trend) + ' vs previous ' + d.days + ' days') : null)));
+    sec.append(h('div', { style: 'padding:10px 16px 0' }, strip(p),
+      h('div', { class: 'eng-legend' }, h('span', null, h('i', { class: 'on' }), 'in the app'), h('span', null, h('i', { class: 'off' }), 'not in the app'), h('span', null, h('i', { class: 'on late' }), 'off track (late action)'))));
+    sec.append(h('div', { class: 'totals' },
+      tile('Active days', p.activeDays + ' / ' + p.workDays, pct(p.activeRate) + ' of working days', p.activeRate !== null && p.activeRate < 0.5 ? 'neg' : ''),
+      tile('On-track days', p.onTrackDays + ' / ' + p.workDays, pct(p.onTrackRate) + ' with nothing late', p.onTrackRate !== null && p.onTrackRate < 0.8 ? 'neg' : ''),
+      tile('Late now', String(p.lateNow), p.openActions + ' open action' + (p.openActions === 1 ? '' : 's') + (p.dueToday ? ' · ' + p.dueToday + ' due today' : ''), p.lateNow ? 'neg' : ''),
+      tile('Changes', fmtNumber(p.edits), [p.areas.projects ? p.areas.projects + ' projects' : null, p.areas.items ? p.areas.items + ' items' : null, p.areas.actions ? p.areas.actions + ' actions' : null].filter(Boolean).join(' · ') || 'none'),
+      tile('Actions added / done', p.created + ' / ' + p.closed, p.postponed ? p.postponed + ' due dates postponed' : 'no due date postponed'),
+      tile('Project moves', String(p.moves), p.uploads ? p.uploads + ' files uploaded' : 'stage changes')));
+    if (p.parts) sec.append(h('p', { class: 'note', style: 'padding:6px 16px 0;margin:0' }, 'Score ' + p.score + ' = use ' + p.parts.use + '/50 + on-track ' + p.parts.track + '/35 + late now ' + p.parts.late + '/15'));
+    sec.append(h('div', { style: 'padding:8px 16px 0' }, h('div', { class: 'note', style: 'padding:0 0 4px' }, 'Changes per week (last 8 weeks)'), weekly(p, max)));
+    if (p.lateNow) sec.append(h('div', { style: 'padding:8px 16px 0' }, h('a', { class: 'btn small', href: '#/actions' }, 'Open actions')));
+    return sec;
+  }
+  function draw(d) {
+    body.innerHTML = '';
+    const t = d.team;
+    body.append(h('div', { class: 'section' }, sectionHead('Team · ' + fmtDate(d.from) + ' – ' + fmtDate(d.to)),
+      h('div', { class: 'totals' },
+        tile('Team score', t.score === null ? '–' : t.score + ' / 100', 'average of ' + t.people + ' people', t.score !== null && t.score < 60 ? 'neg' : t.score >= 80 ? 'pos' : ''),
+        tile('In the app today', t.activeToday + ' / ' + t.people, d.workDays.length + ' working days in the period'),
+        tile('Changes', fmtNumber(t.edits), 'sent from phones in the period'),
+        tile('Late actions now', String(t.lateNow), t.lateNow ? 'every one makes tomorrow off track' : 'nothing late', t.lateNow ? 'neg' : 'pos'))));
+    if (d.alerts.length) body.append(h('div', { class: 'section' }, sectionHead('Needs attention', d.alerts.length),
+      h('div', { class: 'list' }, d.alerts.map(a => h('div', { class: 'row' }, h('div', { class: 'main' }, h('div', { class: 'title eng-alert ' + a.level }, a.text)))))));
+    // ranking
+    body.append(h('div', { class: 'section' }, sectionHead('Ranking'), h('div', { class: 'list' }, d.people.map(p => h('div', { class: 'row' },
+      h('div', { class: 'main' }, h('div', { class: 'title' }, p.name), h('div', { class: 'sub' }, pct(p.activeRate) + ' active · ' + pct(p.onTrackRate) + ' on track · ' + p.lateNow + ' late')),
+      h('div', { class: 'meta' }, h('span', { class: 'badge eng-' + levelCls(p.level) }, (p.score === null ? '–' : p.score) + ' · ' + (p.level || '–'))))))));
+    const max = Math.max(1, ...d.people.map(p => Math.max(...p.weekly.map(w => w.edits))));
+    d.people.forEach(p => body.append(card(p, max, d)));
+    body.append(h('p', { class: 'note' }, 'Active day = a working day (Sun–Thu, not a holiday) on which the person opened the app or sent a change. '
+      + (d.activitySince ? 'Opening the app is recorded since ' + fmtDate(d.activitySince) + '; before that only changes and the last sign-in use count. ' : 'Opening the app is recorded from today; until now only changes and the last sign-in use count. ')
+      + 'On-track day = the KPIs rule: none of their actions shows Late that day. Score = 50 × active-day rate + 35 × on-track rate + 15 × late-now health (−3 points for each late action); the action part counts in full only for someone active at least every other working day. ≥ 80 Strong, 60–79 Steady, under 60 At risk. Worked out at ' + d.updatedAt + '.'));
+  }
+  function fail(e) {
+    body.innerHTML = '';
+    const offline = e && (e.code === 'NETWORK' || (typeof navigator !== 'undefined' && navigator.onLine === false));
+    body.append(h('div', { class: 'banner ' + (offline ? 'warn' : 'error') }, offline ? 'Engagement needs an internet connection the first time. After that the last figures stay on this phone.' : (e && e.message) || 'Could not work out engagement.'),
+      h('div', { class: 'actions-bar' }, h('button', { class: 'btn primary', onclick: () => load(true) }, iconEl('refresh'), 'Try again')));
+  }
+  function load(force) {
+    const who = model.user && model.user.email;
+    const c = (model.engagement || {})[days];
+    const own = c && c.who === who ? c : null;
+    if (own) {
+      draw(own.data);
+      if (!force && Date.now() - own.at < ENG_FRESH_MS) return;
+      body.append(h('p', { class: 'note updating' }, 'Updating…'));
+    }
+    call('engagement', { days }, model.token).then(d => {
+      model.engagement = Object.assign({}, model.engagement, { [days]: { at: Date.now(), data: d, who } });
+      store.set('engagement', model.engagement).catch(() => {});
+      if (node.isConnected || !own) draw(d);
+    }, e => { if (own) { const u = body.querySelector('.updating'); if (u) u.remove(); } else fail(e); });
+  }
+  load();
+  return { title: 'Engagement', node, back: '#/kpis', live: false };
 }

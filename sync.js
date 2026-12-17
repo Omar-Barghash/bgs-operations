@@ -31,6 +31,7 @@ export const model = {
   kpis: null,            // Omar, 6 Dec 2026: this month's KPIs from the last sync { at, data } (kept on the phone)
   kpiMonths: {},         // other months viewed: month -> { at, data, who } (kept on the phone)
   taxes: null,           // Taxes figures { at, data, who } (kept on the phone)
+  engagement: {},        // Engagement figures per period: days -> { at, data, who } (admins; kept on the phone)
   ready: false
 };
 
@@ -49,15 +50,17 @@ function emit(kind, detail) { listeners.forEach(fn => { try { fn(kind, detail); 
 /* ---------------- start-up and sign-in ---------------- */
 
 export async function loadFromPhone() {
-  const [token, user, perms, snapshot, lastSync, today, outbox, conflicts, kpis, kpiMonths, taxes] = await Promise.all([
+  const [token, user, perms, snapshot, lastSync, today, outbox, conflicts, kpis, kpiMonths, taxes, engagement] = await Promise.all([
     store.get('token'), store.get('user'), store.get('perms'), store.get('tables'), store.get('lastSync'), store.get('today'),
     store.outboxAll(), store.conflictsAll(),
     // Omar, 6 Dec 2026: KPIs and Taxes are kept on the phone so their tabs open at once
-    store.get('kpis').catch(() => null), store.get('kpiMonths').catch(() => null), store.get('taxes').catch(() => null)
+    store.get('kpis').catch(() => null), store.get('kpiMonths').catch(() => null), store.get('taxes').catch(() => null),
+    store.get('engagement').catch(() => null)
   ]);
   model.kpis = kpis || null;
   model.kpiMonths = kpiMonths || {};
   model.taxes = taxes || null;
+  model.engagement = engagement || {};
   model.token = token || null;
   model.user = user || null;
   model.perms = perms || {};
@@ -82,7 +85,7 @@ export async function signOut() {
   const t = model.token;
   try { if (t) await call('logout', {}, t); } catch (e) { /* signing out locally is enough */ }
   await store.clearAll();
-  Object.assign(model, { token: null, user: null, perms: {}, snapshot: emptyTables(), view: emptyTables(), outbox: [], conflicts: [], lastSync: null, status: 'idle', statusMessage: '', kpis: null, kpiMonths: {}, taxes: null });
+  Object.assign(model, { token: null, user: null, perms: {}, snapshot: emptyTables(), view: emptyTables(), outbox: [], conflicts: [], lastSync: null, status: 'idle', statusMessage: '', kpis: null, kpiMonths: {}, taxes: null, engagement: {} });
   emit('change');
 }
 
